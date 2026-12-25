@@ -18,9 +18,9 @@
     "chain:build": "tsx scripts/forge.ts build && tsx scripts/gen-abi.ts",
     "test": "npm run test:contracts && npm run test:web",
     "test:contracts": "tsx scripts/forge.ts test",
-    "test:web": "vitest run --root web",
-    "test:e2e": "tsx scripts/e2e.ts",
-    "lifecycle": "tsx scripts/lifecycle.ts",
+    "test:web": "npm run chain:build && vitest run --root web",
+    "test:e2e": "npm run chain:build && tsx scripts/e2e.ts",
+    "lifecycle": "npm run chain:build && tsx scripts/lifecycle.ts",
     "coverage": "tsx scripts/forge.ts coverage --report summary --report lcov --no-match-coverage \"contracts/(test|script)\"",
     "gas": "tsx scripts/forge.ts snapshot --match-path \"contracts/test/Ostrakon.t.sol\"",
     "gas:report": "tsx scripts/forge.ts test --gas-report --match-path \"contracts/test/Ostrakon.t.sol\"",
@@ -33,9 +33,9 @@
     "preview": "vite preview --config web/vite.config.ts",
     "keys": "tsx scripts/keys.ts",
     "chain:deploy": "tsx scripts/deploy-local.ts",
-    "test:e2e:all": "tsx scripts/e2e.ts --all",
+    "test:e2e:all": "npm run chain:build && tsx scripts/e2e.ts --all",
     "deploy:remote": "tsx scripts/deploy-remote.ts",
-    "test:deploy": "tsx scripts/deploy-remote.check.ts"
+    "test:deploy": "npm run chain:build && tsx scripts/deploy-remote.check.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
