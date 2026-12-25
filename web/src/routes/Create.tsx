@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAccount } from "../chain/hooks";
-import { decodeLogs } from "../chain/reads";
+import { decodeLogs, MIN_REVEAL_TIME } from "../chain/reads";
 import { isBusy, useTx } from "../chain/tx";
 import { TxStatus } from "../components/TxStatus";
 import { useNow } from "../lib/useNow";
@@ -51,10 +51,14 @@ export function checkCreate(
   const start = toUnix(startRaw);
   const end = toUnix(endRaw);
   const revealEnd = secret ? toUnix(revealEndRaw) : 0n;
-  if (end !== 0n && end <= BigInt(Math.floor(now / 1000))) problems.push("The voting end must be in the future.");
+  const nowSec = BigInt(Math.floor(now / 1000));
+  if (start !== 0n && start <= nowSec)
+    problems.push("Voting must open in the future: voters can only be registered before it opens.");
+  if (end !== 0n && end <= nowSec) problems.push("The voting end must be in the future.");
   if (start !== 0n && end !== 0n && start >= end) problems.push("Voting must start before it ends.");
   if (revealEnd !== 0n && end === 0n) problems.push("A scheduled reveal close needs a scheduled voting close too.");
-  if (revealEnd !== 0n && end !== 0n && revealEnd <= end) problems.push("The reveal must close after voting closes.");
+  if (revealEnd !== 0n && end !== 0n && revealEnd < end + MIN_REVEAL_TIME)
+    problems.push("Voters need at least an hour to reveal: close the reveal one hour or more after voting closes.");
   return { name, candidates, problems, start, end, revealEnd };
 }
 
@@ -153,7 +157,9 @@ export function CreatePage() {
             </label>
           )}
           <p className="muted small">
-            Leave times empty to move phases by hand. A time you set is binding: you can't open or close early.
+            A time you set is binding: you can't open or close early. With no times set, you decide when each phase
+            ends, and voters have to trust you not to pick a moment that suits you.
+            {secret && " Reveal always lasts at least an hour, unless every sealed vote is revealed sooner."}
           </p>
         </fieldset>
         {touched && check.problems.length > 0 && (

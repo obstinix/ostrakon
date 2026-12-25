@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { getAddress, isAddress, zeroAddress, zeroHash, type Hex } from "viem";
 import { useAccount, useElection, useVoters } from "../chain/hooks";
-import { phasesFor, phaseStep, type ElectionDetail } from "../chain/reads";
+import { phasesFor, phaseStep, revealClosableAt, type ElectionDetail } from "../chain/reads";
 import { useRuntime } from "../chain/runtime";
 import { isBusy, useTx } from "../chain/tx";
 import { Hex as HexText } from "../components/Copy";
@@ -12,7 +12,7 @@ import { TxStatus } from "../components/TxStatus";
 import { fmtTime, plural, sameAddr } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { chunk, previewVoters } from "../lib/voters";
-import { parseId } from "./Election";
+import { countLine, LoadProblem, parseId } from "./Election";
 
 const MAX_BATCH = 200;
 
@@ -21,7 +21,8 @@ export function ManagePage() {
   const election = useElection(id);
   const account = useAccount();
 
-  if (id === null || election.isError) {
+  if (election.isError) return <LoadProblem error={election.error} onRetry={() => void election.refetch()} />;
+  if (id === null) {
     return (
       <section className="page">
         <h1>No such election</h1>
@@ -55,14 +56,12 @@ export function ManagePage() {
         <h1 id="m-title">{e.name}</h1>
         <div className="el-meta">
           <PhaseMark phase={e.phase} secret={e.secret} finalized={e.finalized} />
-          <span className="small">
-            {plural(e.voterCount, "registered voter")} · {plural(e.totalVotes, "vote")}
-          </span>
+          <span className="small">{countLine(e)}</span>
         </div>
       </header>
       <div className="manage-grid">
         <PhaseControl e={e} />
-        <RegisterVoters e={e} />
+        {e.phase === "Registration" && <RegisterVoters e={e} />}
         <Allowlist e={e} />
         <VoterList e={e} />
         <TransferAdmin e={e} />
@@ -71,8 +70,31 @@ export function ManagePage() {
   );
 }
 
+/** What closing the current phase does. Every step is permanent, so the admin sees this first. */
+export function advanceConsequence(
+  e: Pick<ElectionDetail, "phase" | "secret" | "voterCount" | "allowlistRoot" | "committed" | "totalVotes">,
+): string {
+  if (e.phase === "Registration") {
+    if (e.voterCount === 0 && e.allowlistRoot === zeroHash)
+      return "Nobody is registered and there is no allowlist. If you open voting now, nobody can ever vote in this election.";
+    return `Registration closes for good with ${plural(e.voterCount, "registered voter")}${
+      e.allowlistRoot === zeroHash ? "" : " and the published allowlist"
+    }.`;
+  }
+  if (e.phase === "Reveal") {
+    const unopened = e.committed - e.totalVotes;
+    return unopened > 0
+      ? `${plural(unopened, "sealed vote")} not revealed yet. Closing now means they will never be counted.`
+      : "Every sealed vote has been revealed. Closing ends the election.";
+  }
+  return e.secret
+    ? "Nobody can seal a vote after this. Voters then reveal their votes."
+    : `Nobody can vote after this. ${plural(e.totalVotes, "vote")} of ${plural(e.voterCount, "registered voter")} so far.`;
+}
+
 function PhaseControl({ e }: { e: ElectionDetail }) {
   const tx = useTx();
+  const [confirming, setConfirming] = useState<string | null>(null);
   const nowSec = BigInt(Math.floor(useNow() / 1000));
   let action: { label: string; blockedBy?: string } | null = null;
   if (e.phase === "Registration") {
@@ -86,10 +108,15 @@ function PhaseControl({ e }: { e: ElectionDetail }) {
       blockedBy: e.votingEnd && e.votingEnd > nowSec ? `Scheduled to close at ${fmtTime(e.votingEnd)}.` : undefined,
     };
   } else if (e.phase === "Reveal") {
+    const until = revealClosableAt(e);
     action = {
       label: "Close reveal",
       blockedBy:
-        e.revealEnd && e.revealEnd > nowSec ? `Reveal is scheduled to close at ${fmtTime(e.revealEnd)}.` : undefined,
+        e.revealEnd && e.revealEnd > nowSec
+          ? `Reveal is scheduled to close at ${fmtTime(e.revealEnd)}.`
+          : until > nowSec
+            ? `Voters have until ${fmtTime(until)} to reveal. You can close sooner once every sealed vote is revealed.`
+            : undefined,
     };
   }
   const list = phasesFor(e);
@@ -107,14 +134,36 @@ function PhaseControl({ e }: { e: ElectionDetail }) {
       <p className="muted small">Phases only move forward. Registration closes for good when voting opens.</p>
       {action && (
         <>
-          <button
-            type="button"
-            className="btn btn-solid"
-            disabled={!!action.blockedBy || isBusy(tx.state)}
-            onClick={() => void tx.run({ functionName: "advancePhase", args: [e.id] })}
-          >
-            {action.label}
-          </button>
+          {confirming === e.phase && !action.blockedBy ? (
+            <div className="confirm" role="group" aria-label="Confirm phase change">
+              <p className="small">{advanceConsequence(e)} This can't be undone.</p>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn-solid"
+                  disabled={isBusy(tx.state)}
+                  onClick={() => {
+                    setConfirming(null);
+                    void tx.run({ functionName: "advancePhase", args: [e.id] });
+                  }}
+                >
+                  Yes, {action.label.charAt(0).toLowerCase() + action.label.slice(1)}
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={() => setConfirming(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-solid"
+              disabled={!!action.blockedBy || isBusy(tx.state)}
+              onClick={() => setConfirming(e.phase)}
+            >
+              {action.label}
+            </button>
+          )}
           {action.blockedBy && <p className="small">{action.blockedBy}</p>}
         </>
       )}
@@ -142,15 +191,6 @@ function RegisterVoters({ e }: { e: ElectionDetail }) {
   const registered = useMemo(() => new Set((voters.data ?? []).map((v) => v.toLowerCase())), [voters.data]);
   const preview = useMemo(() => previewVoters(raw, registered), [raw, registered]);
   const batches = chunk(preview.add, MAX_BATCH);
-
-  if (e.phase !== "Registration") {
-    return (
-      <section className="panel" aria-labelledby="rv-title">
-        <h2 id="rv-title">Register voters</h2>
-        <p className="muted">Registration is closed: the election is in {e.phase}.</p>
-      </section>
-    );
-  }
 
   const send = async () => {
     setProgress({ done: 0, total: batches.length });

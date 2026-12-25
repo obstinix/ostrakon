@@ -83,5 +83,6 @@ test("capture admin", async ({ page }) => {
     ].join("\n"),
   );
   await expect(page.getByTestId("voter-preview")).toBeVisible();
+  await page.getByRole("button", { name: "Open voting" }).click(); // shows what the step does before it is sent
   await page.screenshot({ path: out("admin") });
 });

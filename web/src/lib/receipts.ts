@@ -27,15 +27,27 @@ export function newSalt(): Hex {
 
 export function saveReceipt(r: Receipt): void {
   try {
-    localStorage.setItem(key(r.chainId, r.contract, BigInt(r.electionId), r.voter), JSON.stringify(r));
+    const base = key(r.chainId, r.contract, BigInt(r.electionId), r.voter);
+    localStorage.setItem(base, JSON.stringify(r));
+    // Also kept per sealed vote. If a slow transaction is retried with another choice, either one may
+    // land, and the receipt of the one that did must still exist.
+    localStorage.setItem(`${base}:${r.commitment}`, JSON.stringify(r));
   } catch (err) {
     console.error("[ostrakon] could not store receipt", err);
   }
 }
 
-export function loadReceipt(chainId: number, contract: string, electionId: bigint, voter: string): Receipt | null {
+/** The receipt for the sealed vote on chain (`commitment`), or else the latest one for this election. */
+export function loadReceipt(
+  chainId: number,
+  contract: string,
+  electionId: bigint,
+  voter: string,
+  commitment?: Hex,
+): Receipt | null {
   try {
-    const raw = localStorage.getItem(key(chainId, contract, electionId, voter));
+    const base = key(chainId, contract, electionId, voter);
+    const raw = (commitment && localStorage.getItem(`${base}:${commitment}`)) ?? localStorage.getItem(base);
     return raw ? parseReceipt(raw) : null;
   } catch (err) {
     console.error("[ostrakon] could not read receipt", err);

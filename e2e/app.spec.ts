@@ -242,9 +242,16 @@ test("admin: validate a pasted list, register, run the election to a result", as
   await expect(allowlist.getByTestId("tx-status")).toContainText(/Confirmed/, { timeout: 20_000 });
   await expect(allowlist).toContainText("Current root");
 
+  // Every phase step is permanent, so it says what happens and can be cancelled.
   await page.getByRole("button", { name: "Open voting" }).click();
+  await expect(page.getByText("Registration closes for good with 4 registered voters and the published allowlist.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator(".phase-steps .now")).toHaveText("Registration");
+  await page.getByRole("button", { name: "Open voting" }).click();
+  await page.getByRole("button", { name: "Yes, open voting" }).click();
   await expect(page.locator(".phase-steps .now")).toHaveText("Voting", { timeout: 20_000 });
   await page.getByRole("button", { name: "Close voting" }).click();
+  await page.getByRole("button", { name: "Yes, close voting" }).click();
   await expect(page.locator(".phase-steps .now")).toHaveText("Ended", { timeout: 20_000 });
   await page.getByRole("button", { name: "Finalize result" }).click();
   await expect(page.getByText("The result is final.")).toBeVisible({ timeout: 20_000 });
@@ -338,7 +345,11 @@ test("secret ballot: seal, keep the receipt, reveal in this browser or with a pa
   await adminPage.goto("/e/6/manage");
   await connect(adminPage);
   await adminPage.getByRole("button", { name: "Close voting, open reveal" }).click();
+  await adminPage.getByRole("button", { name: "Yes, close voting, open reveal" }).click();
   await expect(adminPage.locator(".phase-steps .now")).toHaveText("Reveal", { timeout: 20_000 });
+  // The admin can't shut out voters who haven't revealed yet.
+  await expect(adminPage.getByRole("button", { name: "Close reveal" })).toBeDisabled();
+  await expect(adminPage.getByText(/Voters have until .* to reveal/)).toBeVisible();
   await adminCtx.close();
 
   // #4 reveals with the receipt this browser kept.
@@ -385,6 +396,11 @@ test("anyone can create an election and lands on it", async ({ page }) => {
   await expect(page).toHaveURL(/\/e\/8$/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("E2E Committee");
   await expect(page.getByRole("link", { name: "Manage election" })).toBeVisible();
+
+  // Opening voting with nobody registered would strand the election; the admin is told first.
+  await page.getByRole("link", { name: "Manage election" }).click();
+  await page.getByRole("button", { name: "Open voting" }).click();
+  await expect(page.getByText("nobody can ever vote in this election")).toBeVisible();
 
   // Secret ballot: a scheduled reveal close without a voting close is caught before sending.
   await page.goto("/new");

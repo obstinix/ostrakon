@@ -38,8 +38,10 @@ export const CONTRACT_ERROR_COPY: Record<string, ArgsMapper> = {
   EmptyCandidateName: ([i]) => `Candidate ${nth(i)} has no name.`,
   CandidateNameTooLong: ([i]) => `Candidate ${nth(i)}'s name is longer than 64 bytes.`,
   DuplicateCandidate: ([a, b]) => `Candidates ${nth(a)} and ${nth(b)} have the same name.`,
-  InvalidSchedule: () => "The voting window must end in the future, and after it starts.",
+  InvalidSchedule: () => "Check the schedule: times must be in the future and in order, with at least an hour for revealing.",
   ScheduleNotReached: ([at]) => `This election runs on a schedule. That step unlocks at ${when(at)}.`,
+  RevealWindowOpen: ([until]) =>
+    `Voters still have sealed votes to reveal. Reveal can close at ${when(until)}, or once every sealed vote is revealed.`,
   ZeroAddress: () => "The zero address can't be used here.",
   AlreadyRegistered: () => "That address is already registered.",
   EmptyBatch: () => "Add at least one address.",

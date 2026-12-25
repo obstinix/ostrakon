@@ -54,18 +54,16 @@ try {
   console.log("▸ preview :4174");
   const preview = spawn(node, [bin("vite/bin/vite.js"), "preview", "--config", "web/vite.config.ts"], {
     cwd: root,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env, VITE_E2E: "1" },
   });
   children.push(preview);
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await fetch("http://localhost:4174/")).ok) break;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 100));
+  let up = false;
+  for (let i = 0; i < 300 && !up && preview.exitCode === null; i++) {
+    up = await fetch("http://localhost:4174/").then((r) => r.ok, () => false);
+    if (!up) await new Promise((r) => setTimeout(r, 100));
   }
+  if (!up) throw new Error("The preview server on :4174 did not start. Is another program using the port?");
 
   for (const project of projects) {
     console.log(`\n▸ ${project}: fresh anvil :8546, deploy + seed`);

@@ -33,7 +33,7 @@ export function HowPage() {
       <p>
         Phases only move forward. If the admin sets a schedule when creating the election, the contract opens and
         closes voting at those times, and the admin can't move them. Times are as accurate as block timestamps, which
-        means within a few seconds.
+        means within a few seconds. Without a schedule, the admin decides when each phase ends.
       </p>
 
       <h2>Who can vote</h2>
@@ -66,15 +66,18 @@ export function HowPage() {
       </p>
       <ol>
         <li>
-          During Voting you <em>seal</em> your vote: your browser picks a random secret, combines it with your choice,
-          and sends only a fingerprint (a hash) of the two. The chain records <em>that</em> you voted, not for whom.
+          During Voting you <em>seal</em> your vote: your browser combines your choice with a secret made from a
+          signature by your wallet, and sends only a fingerprint (a hash) of the two. The chain records <em>that</em> you voted, not for whom.
           Your browser keeps a receipt with the choice and secret, and offers it as a file.
         </li>
         <li>
           During Reveal you send the choice and secret. The contract checks them against your fingerprint, then counts
           the vote. From that moment your choice is public, just like an open ballot.
         </li>
-        <li>A sealed vote that is never revealed is never counted.</li>
+        <li>
+          A sealed vote that is never revealed is never counted. Reveal stays open for at least an hour, unless every
+          sealed vote is revealed sooner, so the admin can't close it before voters have a chance.
+        </li>
       </ol>
       <p>
         What this buys: nobody, including the admin, can see running totals or individual choices while voting is
@@ -111,6 +114,11 @@ export function HowPage() {
           which addresses may vote, and could register addresses they control.
         </li>
         <li>
+          <strong>Without a schedule, the admin picks the moment.</strong> In an open ballot the count is public while
+          voting runs, so an admin could close voting when their favourite is ahead. During Reveal the same is possible
+          once the first hour has passed. A schedule set at creation rules this out; look for it on the election's page.
+        </li>
+        <li>
           <strong>Votes can be proven.</strong> Because ballots are public, a voter can prove how they voted to someone
           pressuring them.
         </li>
@@ -123,7 +131,7 @@ export function HowPage() {
 
       <h2>Trying it locally</h2>
       <p>
-        <code>npm run dev</code> starts a local chain with five demo elections. Import one of the printed test keys
+        <code>npm run dev</code> starts a local chain with seven demo elections. Import one of the printed test keys
         (<code>npm run keys</code>) into a browser wallet to vote or administer. Those keys are public: never use them
         on a real network.
       </p>

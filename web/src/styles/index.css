@@ -678,6 +678,9 @@ main:focus {
   text-align: right;
   font-size: var(--step--1);
 }
+.row-actions .btn-link {
+  min-height: 2rem;
+}
 .row-panel {
   grid-column: 2 / -1;
   display: grid;

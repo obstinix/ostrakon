@@ -12,6 +12,7 @@ import {
   PHASES,
   phasesFor,
   phaseStep,
+  revealClosableAt,
   share,
   type AuditEntry,
   type ElectionDetail,
@@ -40,6 +41,13 @@ function talliesVisible(e: ElectionDetail): boolean {
   return !e.secret || e.phase === "Reveal" || e.phase === "Ended";
 }
 
+export function countLine(e: ElectionDetail): string {
+  if (!e.secret) return `${plural(e.totalVotes, "vote")} of ${plural(e.voterCount, "registered voter")}`;
+  if (e.phase === "Registration" || e.phase === "Voting")
+    return `${plural(e.committed, "sealed vote")} of ${plural(e.voterCount, "registered voter")}`;
+  return `${e.totalVotes} of ${plural(e.committed, "sealed vote")} revealed and counted`;
+}
+
 export function ElectionPage() {
   const id = parseId(useParams().id);
   const election = useElection(id);
@@ -48,7 +56,7 @@ export function ElectionPage() {
 
   if (id === null) return <NotFound />;
   if (election.isPending) return <Pending what="election" />;
-  if (election.isError) return <NotFound />;
+  if (election.isError) return <LoadProblem error={election.error} onRetry={() => void election.refetch()} />;
   return <ElectionLoaded e={election.data} status={status.data} account={account} />;
 }
 
@@ -56,12 +64,6 @@ function ElectionLoaded({ e, status, account }: { e: ElectionDetail; status?: Vo
   const isAdmin = sameAddr(e.admin, account);
   const allow = useAllowlistMembership(e, account);
   const membership = allow.membership;
-
-  let countLine: string;
-  if (!e.secret) countLine = `${plural(e.totalVotes, "vote")} of ${plural(e.voterCount, "registered voter")}`;
-  else if (e.phase === "Registration" || e.phase === "Voting")
-    countLine = `${plural(e.committed, "sealed vote")} of ${plural(e.voterCount, "registered voter")}`;
-  else countLine = `${e.totalVotes} of ${plural(e.committed, "sealed vote")} revealed and counted`;
 
   return (
     <article className="page election" aria-labelledby="el-title">
@@ -103,7 +105,7 @@ function ElectionLoaded({ e, status, account }: { e: ElectionDetail; status?: Vo
           <div className="section-head">
             <h2 id="cand-title">Candidates</h2>
             <p className="muted small" data-testid="count-line">
-              {countLine}
+              {countLine(e)}
             </p>
           </div>
           <Ballot e={e} status={status} account={account} membership={membership} />
@@ -155,6 +157,21 @@ function Nomination({ e, account }: { e: ElectionDetail; account?: Address }) {
   );
 }
 
+/** Only the contract can say that an election doesn't exist; any other failure is worth a retry. */
+export function LoadProblem({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const problem = decodeError(error);
+  if (problem.code === "ElectionNotFound") return <NotFound />;
+  return (
+    <section className="page">
+      <h1>Couldn't load this election</h1>
+      <p role="alert">{problem.code === "network" ? problem.message : "The chain didn't answer as expected."}</p>
+      <button type="button" className="btn btn-solid" onClick={onRetry}>
+        Try again
+      </button>
+    </section>
+  );
+}
+
 function NotFound() {
   return (
     <section className="page">
@@ -168,7 +185,12 @@ function NotFound() {
 
 function Schedule({ e }: { e: ElectionDetail }) {
   if (e.votingStart === 0n && e.votingEnd === 0n) {
-    return <p className="muted small">No schedule: the admin moves the election from phase to phase.</p>;
+    return (
+      <p className="muted small">
+        No schedule: the admin decides when each phase ends
+        {e.secret ? ", but reveal stays open for at least an hour." : ", and can see the count while deciding."}
+      </p>
+    );
   }
   return (
     <p className="small">
@@ -489,7 +511,8 @@ function Eligibility({
   return (
     <section className="panel" aria-labelledby="elig-title" data-testid="eligibility">
       <h2 id="elig-title">{title}</h2>
-      <p>{body}</p>
+      {/* A div: the allowlist loader has paragraphs and controls of its own. */}
+      <div className="panel-body">{body}</div>
     </section>
   );
 }
@@ -518,8 +541,8 @@ function SecretPanel({
   const [recoverMsg, setRecoverMsg] = useState<string | null>(null);
   const [, setReceiptVersion] = useState(0); // bump to re-read localStorage after a recovery
 
-  const stored = account ? loadReceipt(runtime.chain.id, runtime.deployment.address, e.id, account) : null;
   const onChain = commitment.data;
+  const stored = account ? loadReceipt(runtime.chain.id, runtime.deployment.address, e.id, account, onChain) : null;
   const storedMatches = !!stored && !!onChain && onChain !== zeroHash && stored.commitment === onChain;
 
   /** A receipt is usable only if it is for this voter/election and reproduces the on-chain commitment. */
@@ -731,6 +754,12 @@ function Result({ e }: { e: ElectionDetail }) {
           revealed so far. Counts include revealed votes only; the result can be finalized once the Reveal phase
           closes.
         </p>
+        {revealClosableAt(e) !== 0n && (
+          <p className="small">
+            Reveal stays open until at least {fmtTime(revealClosableAt(e))}, unless every sealed vote is revealed
+            sooner.
+          </p>
+        )}
       </section>
     );
   }

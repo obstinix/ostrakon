@@ -15,6 +15,8 @@ import { ostrakonAbi } from "../generated/ostrakonAbi";
 export const PHASES = ["Registration", "Voting", "Reveal", "Ended"] as const;
 export type PhaseName = (typeof PHASES)[number];
 export const PAGE = 100n;
+/** Contract constant: seconds Reveal stays open while sealed votes are still unopened. */
+export const MIN_REVEAL_TIME = 3_600n;
 
 /** The phases this election actually goes through, in order. */
 export function phasesFor(e: { secret: boolean }): readonly PhaseName[] {
@@ -51,6 +53,8 @@ export interface ElectionSummary {
   pendingAdmin: Address;
   /** Merkle allowlist root (zero hash if none). */
   allowlistRoot: Hex;
+  /** Secret ballot: when Reveal opened (0 before that). */
+  revealStart: bigint;
 }
 
 export interface ElectionDetail extends ElectionSummary {
@@ -85,6 +89,7 @@ type RawView = {
   committed: bigint;
   pendingAdmin: Address;
   allowlistRoot: Hex;
+  revealStart: bigint;
 };
 
 export function toSummary(v: RawView): ElectionSummary {
@@ -109,6 +114,7 @@ export function toSummary(v: RawView): ElectionSummary {
     committed: Number(v.committed),
     pendingAdmin: v.pendingAdmin,
     allowlistRoot: v.allowlistRoot,
+    revealStart: v.revealStart,
   };
 }
 
@@ -314,6 +320,14 @@ export async function findMyCommits(
 }
 
 // ------------------------------------------------------------------ derived
+
+/** When the admin may first close an unscheduled Reveal by hand (0 if that is allowed already). */
+export function revealClosableAt(
+  e: Pick<ElectionSummary, "phase" | "revealStart" | "revealEnd" | "totalVotes" | "committed">,
+): bigint {
+  if (e.phase !== "Reveal" || e.revealEnd !== 0n || e.totalVotes >= e.committed) return 0n;
+  return e.revealStart + MIN_REVEAL_TIME;
+}
 
 /** Share of total, 0..1. */
 export function share(tally: number, total: number): number {

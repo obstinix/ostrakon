@@ -23,7 +23,7 @@ function ok(label: string, cond: boolean) {
 async function expectRejected(
   from: number,
   address: Address,
-  fn: "vote" | "revealVote" | "commitVote" | "setAllowlist" | "voteWithProof" | "acceptAdmin",
+  fn: "vote" | "revealVote" | "commitVote" | "advancePhase" | "setAllowlist" | "voteWithProof" | "acceptAdmin",
   args: readonly unknown[],
   errorName: string,
 ) {
@@ -144,6 +144,10 @@ try {
   ok("voter #5: committed but not revealed", st5.voted && !st5.revealed);
 
   console.log("▸ secret ballot: close reveal, finalize");
+  const tooSoon = await expectRejected(admin, C, "advancePhase", [2n], "RevealWindowOpen");
+  ok(`closing reveal while a vote is still sealed rejected: "${tooSoon.curated?.message}"`, tooSoon.matched);
+  await pc.request({ method: "evm_increaseTime" as never, params: [Number(reads.MIN_REVEAL_TIME)] as never });
+  await pc.request({ method: "evm_mine" as never }); // simulations use the latest block's time
   await send(C, admin, "advancePhase", [2n]);
   await send(C, 7, "finalize", [2n]);
   s = await reads.getElectionDetail(pc, C, 2n);
