@@ -27,6 +27,7 @@ contract Ostrakon {
     ///      Slot 1: votingEnd(8) + createdBlock(8) + totalVotes(8) + revealEnd(8).
     ///      Slot 2: secret(1) + committed(8) + pendingAdmin(20).
     ///      Slot 3: allowlistRoot.
+    ///      Slot 4: revealStart(8).
     struct Election {
         address admin;
         uint64 votingStart;
@@ -42,6 +43,7 @@ contract Ostrakon {
         uint64 committed;
         address pendingAdmin;
         bytes32 allowlistRoot;
+        uint64 revealStart;
         string allowlistUri;
         string name;
         string[] candidates;
@@ -74,6 +76,8 @@ contract Ostrakon {
         uint256 committed;
         address pendingAdmin;
         bytes32 allowlistRoot;
+        /// @dev Secret ballot: when Reveal opened (0 before that).
+        uint64 revealStart;
     }
 
     // -------------------------------------------------------------- constants
@@ -89,6 +93,9 @@ contract Ostrakon {
     uint256 public constant MAX_PAGE = 100;
     /// @notice Maximum length of an allowlist URI (where the admin publishes the Merkle tree).
     uint256 public constant MAX_URI_BYTES = 256;
+    /// @notice Shortest Reveal phase while sealed votes are still unopened. Without it an admin could
+    ///         open and close Reveal in one block and discard every sealed vote.
+    uint64 public constant MIN_REVEAL_TIME = 1 hours;
 
     // ---------------------------------------------------------------- storage
 
@@ -135,6 +142,7 @@ contract Ostrakon {
     error DuplicateCandidate(uint256 first, uint256 second);
     error InvalidSchedule();
     error ScheduleNotReached(uint64 at);
+    error RevealWindowOpen(uint64 until);
     error ZeroAddress();
     error AlreadyRegistered(address voter);
     error EmptyBatch();
@@ -174,7 +182,8 @@ contract Ostrakon {
     /// @param name        Election name, 1..80 bytes.
     /// @param candidates  2..32 unique, non-empty names of at most 64 bytes each (compared byte-exact).
     /// @param votingStart Optional unix time (0 = unset) at which Voting opens automatically.
-    ///                    When set, the admin cannot open voting earlier.
+    ///                    When set, it must be in the future, because registration closes when voting
+    ///                    opens, and the admin cannot open voting earlier.
     /// @param votingEnd   Optional unix time (0 = unset) at which voting closes automatically.
     ///                    When set, the admin cannot close voting earlier. Must be in the future and
     ///                    after `votingStart` if both are set.
@@ -189,8 +198,8 @@ contract Ostrakon {
     /// @notice Create a secret-ballot (commit-reveal) election. Same rules as `createElection`, plus
     ///         a Reveal phase between Voting and Ended. `votingEnd`, when set, closes Voting into Reveal.
     /// @param revealEnd Optional unix time (0 = unset) at which Reveal closes into Ended. Requires
-    ///                  `votingEnd` to be set and must be after it, so a schedule can never skip the
-    ///                  reveal window.
+    ///                  `votingEnd` to be set and must be at least `MIN_REVEAL_TIME` after it, so a
+    ///                  schedule can never skip the reveal window.
     /// @return electionId The new election's id.
     function createSecretElection(
         string calldata name,
@@ -199,7 +208,11 @@ contract Ostrakon {
         uint64 votingEnd,
         uint64 revealEnd
     ) external returns (uint256 electionId) {
-        if (revealEnd != 0 && (votingEnd == 0 || revealEnd <= votingEnd)) revert InvalidSchedule();
+        if (
+            revealEnd != 0 && (votingEnd == 0 || revealEnd < MIN_REVEAL_TIME || revealEnd - MIN_REVEAL_TIME < votingEnd)
+        ) {
+            revert InvalidSchedule();
+        }
         return _create(name, candidates, votingStart, votingEnd, true, revealEnd);
     }
 
@@ -239,7 +252,8 @@ contract Ostrakon {
     /// @notice Move the election one phase forward. Admin only.
     /// @dev If a schedule timestamp is set for the next step it must already have passed; if it has
     ///      passed, the phase has already moved (lazily) and this call just records it. Open ballots
-    ///      go Voting -> Ended; secret ballots go Voting -> Reveal -> Ended.
+    ///      go Voting -> Ended; secret ballots go Voting -> Reveal -> Ended. An unscheduled Reveal can
+    ///      be closed once every sealed vote is revealed, or after `MIN_REVEAL_TIME`.
     function advancePhase(uint256 electionId) external exists(electionId) onlyAdmin(electionId) {
         Election storage e = _elections[electionId];
         _syncPhase(electionId, e);
@@ -255,6 +269,9 @@ contract Ostrakon {
             _setPhase(electionId, e, e.secret ? Phase.Reveal : Phase.Ended, false);
         } else {
             if (e.revealEnd != 0) revert ScheduleNotReached(e.revealEnd);
+            uint64 until = e.revealStart + MIN_REVEAL_TIME;
+            // forge-lint: disable-next-line(block-timestamp) a coarse lower bound; see SECURITY.md S-2
+            if (e.totalVotes < e.committed && block.timestamp < until) revert RevealWindowOpen(until);
             _setPhase(electionId, e, Phase.Ended, false);
         }
     }
@@ -605,6 +622,9 @@ contract Ostrakon {
             hashes[i] = h;
         }
 
+        // A start that has already passed would open voting at once, before anyone can be registered.
+        // forge-lint: disable-next-line(block-timestamp) schedules are coarse; see SECURITY.md S-1
+        if (votingStart != 0 && votingStart <= block.timestamp) revert InvalidSchedule();
         if (votingEnd != 0) {
             // forge-lint: disable-next-line(block-timestamp) schedules are coarse; see SECURITY.md S-1
             if (votingEnd <= block.timestamp) revert InvalidSchedule();
@@ -676,6 +696,10 @@ contract Ostrakon {
     function _setPhase(uint256 electionId, Election storage e, Phase to, bool byTimestamp) private {
         Phase from = e.storedPhase;
         e.storedPhase = to;
+        if (to == Phase.Reveal) {
+            // forge-lint: disable-next-line(unsafe-typecast) block timestamps fit in 64 bits
+            e.revealStart = byTimestamp ? e.votingEnd : uint64(block.timestamp);
+        }
         // forge-lint: disable-next-line(reentrancy-events) false positive: MerkleProof is an inlined internal library; the bytecode has no CALL-family opcodes (see SECURITY.md)
         emit PhaseChanged(electionId, from, to, byTimestamp);
     }
@@ -700,5 +724,7 @@ contract Ostrakon {
         v.committed = e.committed;
         v.pendingAdmin = e.pendingAdmin;
         v.allowlistRoot = e.allowlistRoot;
+        // Reveal opened by the schedule may not be recorded yet; report the scheduled time.
+        v.revealStart = e.revealStart == 0 && v.phase == Phase.Reveal ? e.votingEnd : e.revealStart;
     }
 }

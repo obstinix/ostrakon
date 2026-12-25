@@ -45,6 +45,7 @@ contract SecretBallotTest is OstrakonBase {
         return uint8(o.phaseOf(id));
     }
 
+    uint64 internal constant HOUR = 1 hours; // MIN_REVEAL_TIME
     uint8 internal constant REG = uint8(Ostrakon.Phase.Registration);
     uint8 internal constant VOTING = uint8(Ostrakon.Phase.Voting);
     uint8 internal constant REVEAL = uint8(Ostrakon.Phase.Reveal);
@@ -77,7 +78,11 @@ contract SecretBallotTest is OstrakonBase {
         o.createSecretElection("x", _three(), 0, t + 100, t + 50); // revealEnd before votingEnd
         vm.expectRevert(Ostrakon.InvalidSchedule.selector);
         o.createSecretElection("x", _three(), 0, t, t + 50); // votingEnd not in future (shared rule)
-        o.createSecretElection("x", _three(), 0, t + 100, t + 200);
+        vm.expectRevert(Ostrakon.InvalidSchedule.selector);
+        o.createSecretElection("x", _three(), 0, t + 100, t + 100 + HOUR - 1); // reveal window too short
+        vm.expectRevert(Ostrakon.InvalidSchedule.selector);
+        o.createSecretElection("x", _three(), 0, type(uint64).max, 5); // no overflow in the check
+        o.createSecretElection("x", _three(), 0, t + 100, t + 100 + HOUR);
         o.createSecretElection("x", _three(), 0, t + 100, 0); // reveal closed by hand
         o.createSecretElection("x", _three(), 0, 0, 0); // fully manual
     }
@@ -138,7 +143,7 @@ contract SecretBallotTest is OstrakonBase {
 
     function test_scheduledVotingEndOpensRevealThenRevealEndCloses() public {
         uint64 t = uint64(vm.getBlockTimestamp());
-        uint256 id = _secret(t + 100, t + 200, t + 300);
+        uint256 id = _secret(t + 100, t + 200, t + 200 + HOUR);
         _reg(id, alice);
         vm.warp(t + 150);
         _commit(id, alice, 2, SALT_A);
@@ -146,12 +151,12 @@ contract SecretBallotTest is OstrakonBase {
         assertEq(_ph(id), REVEAL, "votingEnd opens Reveal");
         // admin can't end reveal early
         vm.prank(admin);
-        vm.expectRevert(abi.encodeWithSelector(Ostrakon.ScheduleNotReached.selector, t + 300));
+        vm.expectRevert(abi.encodeWithSelector(Ostrakon.ScheduleNotReached.selector, t + 200 + HOUR));
         o.advancePhase(id);
         vm.expectEmit(true, false, false, true);
         emit PhaseChanged(id, Ostrakon.Phase.Voting, Ostrakon.Phase.Reveal, true);
         _reveal(id, alice, 2, SALT_A);
-        vm.warp(t + 300);
+        vm.warp(t + 200 + HOUR);
         assertEq(_ph(id), ENDED, "revealEnd ends");
         o.finalize(id);
         assertEq(o.getElection(id).winner, 2);
@@ -159,11 +164,11 @@ contract SecretBallotTest is OstrakonBase {
 
     function test_revealClosesExactlyAtRevealEnd() public {
         uint64 t = uint64(vm.getBlockTimestamp());
-        uint256 id = _secret(0, t + 200, t + 300);
+        uint256 id = _secret(0, t + 200, t + 200 + HOUR);
         _reg(id, alice);
         _advance(id);
         _commit(id, alice, 0, SALT_A);
-        vm.warp(t + 300);
+        vm.warp(t + 200 + HOUR);
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(Ostrakon.WrongPhase.selector, id, Ostrakon.Phase.Reveal, Ostrakon.Phase.Ended)
@@ -178,6 +183,58 @@ contract SecretBallotTest is OstrakonBase {
         vm.warp(t + 100);
         assertEq(_ph(id), REVEAL);
         _advance(id); // syncs Voting->Reveal (by timestamp) then admin closes Reveal->Ended
+        assertEq(_ph(id), ENDED);
+    }
+
+    // ---- guaranteed reveal window
+
+    /// Without the window the admin could discard every sealed vote in a single block.
+    function test_adminCannotCloseRevealBeforeVotersCanAct() public {
+        uint256 id = _openSecret();
+        _commit(id, alice, 1, SALT_A);
+        _commit(id, bob, 1, SALT_B);
+        uint64 opened = uint64(vm.getBlockTimestamp());
+        _advance(id);
+        assertEq(o.getElection(id).revealStart, opened);
+
+        _reveal(id, alice, 1, SALT_A);
+        vm.warp(opened + HOUR - 1);
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Ostrakon.RevealWindowOpen.selector, opened + HOUR));
+        o.advancePhase(id);
+        _reveal(id, bob, 1, SALT_B); // still possible at the last second
+
+        _advance(id); // everything is revealed, so there is nothing left to wait for
+        assertEq(_ph(id), ENDED);
+        assertEq(o.getElection(id).totalVotes, 2);
+    }
+
+    function test_revealClosesAfterTheWindowEvenIfVotesStaySealed() public {
+        uint256 id = _openSecret();
+        _commit(id, alice, 1, SALT_A);
+        _advance(id);
+        vm.warp(vm.getBlockTimestamp() + HOUR);
+        _advance(id);
+        assertEq(_ph(id), ENDED);
+    }
+
+    function test_windowCountsFromTheScheduledClose() public {
+        uint64 t = uint64(vm.getBlockTimestamp());
+        uint256 id = _secret(0, t + 100, 0);
+        _reg(id, alice);
+        _advance(id);
+        _commit(id, alice, 1, SALT_A);
+        assertEq(o.getElection(id).revealStart, 0);
+
+        vm.warp(t + 130); // nobody has recorded the phase change yet
+        assertEq(o.getElection(id).revealStart, t + 100);
+        vm.prank(admin);
+        vm.expectRevert(abi.encodeWithSelector(Ostrakon.RevealWindowOpen.selector, t + 100 + HOUR));
+        o.advancePhase(id);
+        o.syncPhase(id);
+        assertEq(o.getElection(id).revealStart, t + 100);
+        vm.warp(t + 100 + HOUR);
+        _advance(id);
         assertEq(_ph(id), ENDED);
     }
 
@@ -316,6 +373,7 @@ contract SecretBallotTest is OstrakonBase {
         _advance(id);
         _reveal(id, alice, 0, SALT_A);
         _reveal(id, bob, 1, SALT_B); // carol never reveals
+        vm.warp(vm.getBlockTimestamp() + HOUR);
         _advance(id);
         vm.expectEmit(true, false, false, true);
         emit Finalized(id, true, 0, 1, 2);

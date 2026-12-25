@@ -279,6 +279,10 @@ contract CreateValidationTest is OstrakonBase {
         o.createElection("x", _three(), nowTs + 100, nowTs + 100); // start == end
         vm.expectRevert(Ostrakon.InvalidSchedule.selector);
         o.createElection("x", _three(), nowTs + 200, nowTs + 100); // start > end
+        vm.expectRevert(Ostrakon.InvalidSchedule.selector);
+        o.createElection("x", _three(), nowTs, 0); // would open voting with nobody registered
+        vm.expectRevert(Ostrakon.InvalidSchedule.selector);
+        o.createElection("x", _three(), nowTs - 1, nowTs + 100);
         o.createElection("x", _three(), nowTs + 100, nowTs + 200);
         o.createElection("x", _three(), nowTs + 100, 0); // start only
         o.createElection("x", _three(), 0, nowTs + 100); // end only
