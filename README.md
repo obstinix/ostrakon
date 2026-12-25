@@ -2,9 +2,11 @@
 
 **Elections on a public ledger, with every rule enforced by the contract and every step left as a verifiable record.**
 
-Anyone can open an election and administer it. The admin registers voter addresses, then moves the election forward through **Registration → Voting → Ended**. Those phases never go backwards, and if the admin publishes a schedule, it binds them too. Each registered address votes once, and anyone can finalize the result. The web app reads everything straight from the chain, with or without a wallet, and rebuilds the full audit trail from contract events.
+Anyone can open an election and administer it. The admin registers voter addresses, then moves the election forward through **Registration → Voting → Ended**. Those phases never go backwards, and if the admin publishes a schedule, it binds them too. Without one, the admin decides when each phase ends. Each registered address votes once, and anyone can finalize the result. The web app reads everything straight from the chain, with or without a wallet, and rebuilds the full audit trail from contract events.
 
-Each election is either an **open ballot**, where a vote counts and is public the moment it's cast, or a **secret ballot** (commit–reveal). In a secret ballot, voters seal a hash of their choice during Voting and reveal it in an extra **Reveal** phase, so nobody can see choices or running totals while voting is open.
+Each election is either an **open ballot**, where a vote counts and is public the moment it's cast, or a **secret ballot** (commit–reveal). In a secret ballot, voters seal a hash of their choice during Voting and reveal it in an extra **Reveal** phase, so nobody can see choices or running totals while voting is open. Reveal stays open for at least an hour, unless every sealed vote is revealed sooner, so an admin can't discard votes by closing it early.
+
+[Demo video: a sealed vote, from casting to counting (39 seconds)](https://github.com/obstinix/ostrakon/releases/download/v0.2.0/ostrakon-demo.mp4)
 
 Eligibility comes from direct registration, a **Merkle-root allowlist** for large electorates (listed voters register themselves with a proof as they vote), or both. Admins hand an election over in **two steps** (nominate, then the nominee accepts).
 
@@ -71,7 +73,7 @@ If you restart the chain while the app is running, the app tells you the contrac
 |---|---|
 | **Ledger** (home) | Every election with its phase, total votes, and your status (admin, registered, voted). Each row expands to show its creation transaction, block, admin, and voting window. |
 | **Election** | Candidate cards with live tallies. Open a card to see votes and share, and to vote with a two-step confirm. Also shows your eligibility, the result or finalize action, and the full on-chain record of the election alongside a phase rail that follows your scroll. In a secret ballot, tallies show as *sealed* until Reveal. **Seal vote** computes the commitment in your browser and keeps a receipt (with a download), and **Reveal** uses that receipt, or one you paste from another device. The secret comes from a wallet signature, so **Recover with my wallet** can rebuild a lost receipt. In an allowlisted election, load the admin's list (from their link, a file, or a paste); your browser checks it against the on-chain root and your vote registers you with a proof. A nominated admin accepts the role here. |
-| **Manage** | Admin only. Paste a voter list and see a preview first: checksum errors, repeats, already-registered addresses, and the zero address. Lists longer than 200 are sent in chunks. Build and publish a Merkle allowlist (and download the list file to share). Also: phase controls, finalize, and nominate / cancel a new admin. |
+| **Manage** | Admin only. Paste a voter list and see a preview first: checksum errors, repeats, already-registered addresses, and the zero address. Lists longer than 200 are sent in chunks. Build and publish a Merkle allowlist (and download the list file to share). Also: phase controls that say what each permanent step does before it is sent, finalize, and nominate / cancel a new admin. |
 | **New election** | Anyone. Choose an open or secret ballot. Validates names, candidates, and the optional window (and reveal close) before anything is sent. |
 | **Audit** | A live, filterable feed of every contract event, with block, transaction, and decoded arguments. **Verify my vote** lists what the chain recorded for your address: counted votes with their (public) candidate, and sealed votes as "choice hidden". |
 | **How it works** | What the chain guarantees and what it doesn't. |
@@ -122,17 +124,17 @@ flowchart LR
 - **No raw errors in the DOM.** `decodeError` maps the contract's custom errors to curated sentences by name. Anything unknown gets a generic line, and the raw error goes to the console only.
 - The deployment address is loaded at runtime from `/deployment.json`, so a redeploy doesn't need a rebuild.
 
-Stack choices and what I rejected: [docs/STACK.md](docs/STACK.md). Visual system: [docs/DESIGN.md](docs/DESIGN.md).
+Stack choices and rejected alternatives: [docs/STACK.md](docs/STACK.md). Visual system: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Contract API (`contracts/src/Ostrakon.sol`)
 
 | Function | Who | When | Effect / returns |
 |---|---|---|---|
-| `createElection(name, candidates[], votingStart, votingEnd)` | anyone (becomes admin) | any time | New open-ballot id. Name 1–80 bytes; 2–32 unique candidates of 1–64 bytes; optional window (0 = unset), end in the future and after start. Emits `ElectionCreated`. |
-| `createSecretElection(name, candidates[], votingStart, votingEnd, revealEnd)` | anyone (becomes admin) | any time | Same rules, plus a Reveal phase. An optional `revealEnd` requires `votingEnd` and must be after it. |
+| `createElection(name, candidates[], votingStart, votingEnd)` | anyone (becomes admin) | any time | New open-ballot id. Name 1–80 bytes; 2–32 unique candidates of 1–64 bytes; optional window (0 = unset), both times in the future and in order. Emits `ElectionCreated`. |
+| `createSecretElection(name, candidates[], votingStart, votingEnd, revealEnd)` | anyone (becomes admin) | any time | Same rules, plus a Reveal phase. An optional `revealEnd` requires `votingEnd` and must be at least an hour after it. |
 | `registerVoter(id, voter)` | admin | Registration | Rejects zero or duplicate addresses. Emits `VoterRegistered`. |
 | `registerVoters(id, voters[])` | admin | Registration | ≤ 200 per call; silently skips zero, repeated, and already-registered addresses. Returns the number added. |
-| `advancePhase(id)` | admin | Registration, Voting, Reveal | Moves one phase forward (open: Voting → Ended; secret: Voting → Reveal → Ended). Reverts `ScheduleNotReached` if a set time hasn't passed. Emits `PhaseChanged`. |
+| `advancePhase(id)` | admin | Registration, Voting, Reveal | Moves one phase forward (open: Voting → Ended; secret: Voting → Reveal → Ended). Reverts `ScheduleNotReached` if a set time hasn't passed, and `RevealWindowOpen` if sealed votes are unrevealed and Reveal opened less than an hour ago. Emits `PhaseChanged`. |
 | `transferAdmin(id, newAdmin)` | admin | any | Step 1: nominates a non-zero address (replaces any earlier nominee). Admin unchanged. Emits `AdminTransferStarted`. |
 | `acceptAdmin(id)` | the nominee | any | Step 2: becomes admin. Emits `AdminTransferred`. |
 | `cancelAdminTransfer(id)` | admin | any | Withdraws the nomination. |
@@ -159,17 +161,17 @@ The contract has custom errors throughout, NatSpec on every external function, n
 
 | | Command | Result |
 |---|---|---|
-| Contract tests (unit + fuzz + invariant) | `npm run test:contracts` | 111 passed (incl. 6 invariants) |
+| Contract tests (unit + fuzz + invariant) | `npm run test:contracts` | 114 passed (incl. 6 invariants) |
 | Coverage | `npm run coverage` | 100% lines, statements, branches, functions |
-| Frontend unit tests | `npm run test:web` | 21 passed |
-| Scripted lifecycle (open, secret, allowlist, hand-over) | `npm run lifecycle` | 49 assertions passed |
+| Frontend unit tests | `npm run test:web` | 26 passed |
+| Scripted lifecycle (open, secret, allowlist, hand-over) | `npm run lifecycle` | 50 assertions passed |
 | Browser E2E (Playwright) | `npm run test:e2e:all` | Chrome, Firefox, WebKit, Pixel 7, iPhone 14: all pass (Firefox here needs `PLAYWRIGHT_BROWSERS_PATH`, see VERIFICATION.md) |
-| Lighthouse 12.6 (production build) | see VERIFICATION.md | desktop 99 · 100 · 100 · 100, mobile 86 · 100 · 100 · 100, CLS 0 |
+| Lighthouse 12.6 (production build) | see VERIFICATION.md | desktop 100 · 100 · 100 · 100, mobile 87 · 100 · 100 · 100, CLS 0 |
 | Remote deploy script guards | `npm run test:deploy` | 17 checks passed (local chain posing as chain 4242) |
 | Lint, typecheck, build | `npm run lint` · `npm run typecheck` · `npm run build` | clean |
 | Gas | `npm run gas` / `npm run gas:report` | `.gas-snapshot` |
 
-Full outputs, Slither triage, Lighthouse, and the chain-restart test are in [docs/VERIFICATION.md](docs/VERIFICATION.md) and [docs/SECURITY.md](docs/SECURITY.md).
+Details and gaps are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the Slither triage is in [docs/SECURITY.md](docs/SECURITY.md). CI runs these checks on every push, except Lighthouse and Slither.
 
 ## Security and privacy
 
@@ -179,6 +181,7 @@ What the contract guarantees:
 - Phases only move forward.
 - Registration closes for good when voting opens, so the admin can't add voters after seeing early results.
 - A published schedule binds the admin.
+- Reveal can't be closed while votes are still sealed until it has been open for an hour.
 - **Secret ballots:** while voting is open, the chain holds only commitments, so nobody can see choices or running totals. A commitment binds chain, contract, election, and voter, so it can't be replayed by another voter or elsewhere. Only revealed votes count.
 
 What it **doesn't** do:
@@ -188,6 +191,7 @@ What it **doesn't** do:
   - A vote that isn't revealed isn't counted, so losing the receipt (choice + salt) loses the vote.
   - During Reveal, late revealers can see the partial count and choose not to reveal (selective abort).
   - A voter can still prove their vote by revealing it to someone else, and salts are only as random as the browser's `crypto.getRandomValues`.
+- **The admin's timing.** Without a schedule, the admin chooses when to close voting. In an open ballot the count is public meanwhile, so they could close it while their favourite is ahead. The same goes for Reveal after its first hour. A schedule set at creation rules this out, and the election page says whether there is one.
 - **No identity.** Eligibility means "the admin listed this address." The admin can register addresses they control, including their own.
 - **No coercion resistance.** A voter can prove how they voted.
 - **The voter list is public,** both through `getVoters` and through events.
@@ -198,12 +202,6 @@ What it **doesn't** do:
 - **No external audit.** This is a teaching and portfolio project. Don't use it for binding elections.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
-
-## Future scope
-- **Zero-knowledge ballots** (for example Semaphore-style membership proofs plus homomorphic or mixnet tallying) for secrecy that survives the count. Commit–reveal (already implemented) only hides choices until reveal.
-- **Reveal-phase hardening:** a deposit that unrevealed voters forfeit, to discourage selective abort.
-- **Testnet or L2 deployment** with source verification, and an indexer for long histories.
-- Identity attestation before registration (institutional sign-in, verifiable credentials).
 
 ## Scripts
 
@@ -244,8 +242,8 @@ web/src/chain/                    chain layer (reads, runtime, tx, errors, walle
 web/src/routes/                   screens
 web/src/styles/tokens.css         every design token
 e2e/                              Playwright tests
-docs/                             AUDIT, STACK, DESIGN, SECURITY, VERIFICATION, CHANGES
-docs/ci/github-actions.yml        proposed CI workflow (inactive until moved to .github/workflows/)
+docs/                             STACK, DESIGN, SECURITY, VERIFICATION
+.github/workflows/ci.yml          every check above, on each push
 ```
 
 ## Author

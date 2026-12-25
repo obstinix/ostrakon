@@ -27,8 +27,10 @@ This covers the contract `contracts/src/Ostrakon.sol` and the trust model of the
 - **Two-step admin hand-over.** `transferAdmin` only nominates (`AdminTransferStarted`). The nominee must call `acceptAdmin`, and until then the current admin keeps full control and can `cancelAdminTransfer` or nominate someone else. A mistyped or unreachable address can therefore never take or strand an election. This replaced the earlier single-step transfer; tests: `TwoStepAdminTest` (8). Mutant "transfer completes in one step" caught by 5 tests.
   - A lost admin key can still stall an unscheduled election in Voting (no one else can advance it), but can't corrupt it, and `finalize` is permissionless. Mitigation: set a `votingEnd` schedule.
 - **Forward-only phases.** `storedPhase` only increases. The effective phase is `max(storedPhase, schedulePhase)`, and time only moves forward, so the effective phase never decreases.
-  - Proven by `invariant_phaseMonotonic`. A mutant that set `Voting → Registration` was caught (see VERIFICATION.md).
-- **Schedules are binding.** When `votingStart` or `votingEnd` is set, the admin can't open or close early (`ScheduleNotReached`). A published schedule is a commitment voters can rely on.
+  - Checked by `invariant_phaseMonotonic`.
+- **Schedules are binding.** When `votingStart` or `votingEnd` is set, the admin can't open or close early (`ScheduleNotReached`). A published schedule is a commitment voters can rely on. Both times must be in the future at creation: a start that has already passed would open voting before anyone could be registered.
+- **Without a schedule, the admin picks the moment.** Open-ballot counts are public during Voting, so an admin can close voting while their favourite leads. This is not prevented, only disclosed: the election page says when there is no schedule.
+- **Guaranteed reveal window.** An unscheduled Reveal can be closed only once every sealed vote is revealed, or `MIN_REVEAL_TIME` (1 hour) after it opened (`RevealWindowOpen`). A scheduled one must last at least as long. Without this rule an admin could open and close Reveal in one block and discard every sealed vote. Tests: `test_adminCannotCloseRevealBeforeVotersCanAct`, `test_windowCountsFromTheScheduledClose`.
 - **Lazy phase recording.** Schedule-driven transitions take effect immediately in every read and check. The `PhaseChanged` event is emitted (with `byTimestamp = true`) by the first state-changing call afterwards, or by anyone calling `syncPhase`. Audit-trail consumers should treat the schedule plus `PhaseChanged` together as the record.
 - **No external calls, no ether.** No reentrancy surface. Nothing is payable. Slither found no reentrancy or arbitrary-send issues. Checked directly: a scan of the deployed bytecode finds **no** `CALL`, `CALLCODE`, `DELEGATECALL`, `STATICCALL`, `CREATE`, `CREATE2` or `SELFDESTRUCT` opcodes (OpenZeppelin `MerkleProof` is an internal library, inlined).
 - **Bounded loops.**
@@ -58,6 +60,7 @@ This covers the contract `contracts/src/Ostrakon.sol` and the trust model of the
   - Wallets that don't sign deterministically (some smart-contract wallets) produce a salt that can't be reproduced; recovery then fails safely with an explanation, and the receipt file still works. Declining the signature falls back to a random salt (E2E-tested).
 - **Receipts.**
   - The app saves the receipt (choice + salt) in `localStorage` *before* sending the commit, so a closed tab after a successful commit doesn't lose it.
+  - Each sealed attempt keeps its own receipt. If a slow transaction is retried with another choice, the receipt of whichever one lands is still there.
   - It also offers a JSON download.
   - On reveal it checks a stored or pasted receipt against the on-chain commitment before sending, so a wrong receipt is explained instead of reverting.
   - **Risk:** localStorage is readable by any script on the same origin. An XSS bug would expose sealed choices, but that wouldn't let anyone change a vote.
@@ -66,24 +69,26 @@ This covers the contract `contracts/src/Ostrakon.sol` and the trust model of the
   - **Selective abort:** during Reveal, running counts are visible, so a voter whose sealed choice is losing can decline to reveal. A forfeitable deposit would discourage this. Not implemented, because this contract holds no ether by design.
   - **Lost receipts:** if both the stored receipt and the downloaded file are lost, the vote can never be counted.
   - **Proof of vote:** a voter can hand someone else their receipt, so there's no coercion resistance.
-  - **Two transactions:** voting costs two transactions (commit 83,085 gas; reveal 85,571 gas).
-- **Schedules:** a scheduled `revealEnd` requires a scheduled `votingEnd` and must come after it, so no schedule can skip the Reveal window (`test_secretScheduleValidation`). Open ballots never enter Reveal (`invariant_phaseMonotonic`).
+  - **Two transactions:** voting costs two transactions (up to about 89,000 gas to commit and 114,000 to reveal).
+- **Schedules:** a scheduled `revealEnd` requires a scheduled `votingEnd` and must come at least an hour after it, so no schedule can skip the Reveal window (`test_secretScheduleValidation`). Open ballots never enter Reveal (`invariant_phaseMonotonic`).
 
 ### Measured costs (forge, optimizer 10,000 runs, solc 0.8.30)
 
+Highest gas seen for one call across the test suite:
+
 | Call | Gas |
 |---|---|
-| `vote` (first vote, cold slots) | 82,676 |
-| `commitVote` (secret ballot) | 83,085 |
-| `revealVote` (secret ballot) | 85,571 |
-| `voteWithProof` (claim + vote, small tree) | 157,811 |
-| `setAllowlist` (root + short link) | 77,707 |
-| `transferAdmin` (nominate) / `acceptAdmin` | 50,489 / 35,982 |
-| `registerVoters` × 200 (the cap) | 9,472,010 (≈ 47,360 per address) |
-| `registerVoter` (median) | 80,551 |
-| `createElection` (median, 3 candidates) | 244,631 |
-| `createElection` (max seen, 32 candidates) | 1,086,953 |
-| `finalize` (median) | 43,285 |
+| `vote` | 90,611 |
+| `voteWithProof` (claim and vote) | 163,807 |
+| `commitVote` | 88,721 |
+| `revealVote` | 113,574 |
+| `registerVoter` | 97,975 |
+| `registerVoters` × 200 (the cap) | 9,472,233 |
+| `setAllowlist` | 77,707 |
+| `advancePhase` | 61,975 |
+| `transferAdmin` / `acceptAdmin` | 50,467 / 36,005 |
+| `createElection` (32 candidates) | 1,090,022 |
+| `finalize` | 48,375 |
 
 A full batch uses about 32% of a 30M block gas limit. The UI splits longer lists into chunks of at most 200.
 
@@ -92,29 +97,29 @@ A full batch uses about 32% of a 30M block gas limit. The UI splits longer lists
 ### Slither 0.11.6 (102 detectors)
 ```
 $ slither . --filter-paths "node_modules|contracts/test" --exclude-dependencies
-INFO:Slither:. analyzed (3 contracts with 102 detectors), 3 result(s) found
+INFO:Slither:. analyzed (3 contracts with 102 detectors), 4 result(s) found
 ```
 (The three contracts are `Ostrakon`, OpenZeppelin's `MerkleProof`, and its `Hashes` helper.)
 
 | # | Detector | Location | Triage |
 |---|---|---|---|
-| S-1 | `timestamp` | `_create`, `Ostrakon.sol:610`: `votingEnd <= block.timestamp` | **Accepted.** Validators can skew timestamps by seconds. A schedule end a few seconds in the future could be accepted or rejected near the boundary. The only effect is the creator retrying. No funds or tallies are affected. |
-| S-2 | `timestamp` | `_effectivePhase`, `Ostrakon.sol:653,657,661` (reveal end, voting end, voting start) | **Accepted, by design.** Timestamp windows are a requirement. A block producer can open or close a window a few seconds early or late. The README and How-it-works screen say schedules are accurate to roughly one block. Don't use schedules where seconds matter. |
-| S-3 | `cyclomatic-complexity` (13) | `_create` | **Accepted.** The complexity is the input validation itself: name, count, per-candidate emptiness, length, duplicates, schedule. Each branch has its own test (`CreateValidationTest`, `test_secretScheduleValidation`, fuzz `testFuzz_nameLengths`). Coverage shows 100% of branches. |
+| S-1 | `timestamp` | `_create`: `votingStart` and `votingEnd` must be after `block.timestamp` | **Accepted.** Validators can skew timestamps by seconds. A schedule end a few seconds in the future could be accepted or rejected near the boundary. The only effect is the creator retrying. No funds or tallies are affected. |
+| S-2 | `timestamp` | `_effectivePhase` (reveal end, voting end, voting start) and `advancePhase` (minimum reveal time) | **Accepted, by design.** Timestamp windows are a requirement. A block producer can open or close a window a few seconds early or late. The README and How-it-works screen say schedules are accurate to roughly one block. Don't use schedules where seconds matter. |
+| S-3 | `cyclomatic-complexity` (14) | `_create` | **Accepted.** The complexity is the input validation itself: name, count, per-candidate emptiness, length, duplicates, schedule. Each branch has its own test (`CreateValidationTest`, `test_secretScheduleValidation`, fuzz `testFuzz_nameLengths`). Coverage shows 100% of branches. |
 
 ### forge lint (`npm run lint:sol` runs `forge lint -D warnings`, so any warning fails)
 
 | Lint | Where | Triage |
 |---|---|---|
-| `block-timestamp` ×4 | same as S-1, S-2 | Accepted, see above. Suppressed inline with the reason, so the strict gate stays meaningful. |
+| `block-timestamp` ×6 | same as S-1, S-2 | Accepted, see above. Suppressed inline with the reason, so the strict gate stays meaningful. |
 | `require-revert-in-loop` ×3 | duplicate, empty, and too-long candidate checks in `createElection` | **Accepted.** Reverting on the first invalid candidate is the intended behavior. The loop is bounded (≤ 32). Suppressed inline with the reason. |
-| `unsafe-typecast` ×2 | `uint64(block.number)`, `uint8(bestIdx)` | **Suppressed with justification inline.** The block number fits in 64 bits. `bestIdx < 32`. |
+| `unsafe-typecast` ×3 | `uint64(block.number)`, `uint64(block.timestamp)`, `uint8(bestIdx)` | **Suppressed with justification inline.** Block numbers and timestamps fit in 64 bits. `bestIdx < 32`. |
 | `uninitialized-local` ×3 | loop counters | **Fixed:** counters are now initialized explicitly. |
 | `reentrancy-events` ×4 | events in `_setPhase`, `_vote`, `revealVote`, `_commit`, `_register` | **False positive, suppressed inline with the reason.** forge-lint treats the `MerkleProof` library call as an external call. It is an `internal pure` function compiled inline: the deployed bytecode contains no `CALL`-family or `CREATE` opcodes at all (opcode scan of `contracts/out/Ostrakon.sol/Ostrakon.json`), so nothing can re-enter. Slither, which models library calls, reports no reentrancy. |
 
 ## Test-based assurance
 
-- 110 unit and fuzz tests (22 for the secret ballot, 14 for the allowlist, 8 for the two-step hand-over) plus one invariant suite with 6 invariants (forge reports 111 tests). 100% line, statement, branch, and function coverage on `Ostrakon.sol`. See VERIFICATION.md for the run.
+- 113 unit and fuzz tests (25 for the secret ballot, 14 for the allowlist, 8 for the two-step hand-over) plus one invariant suite with 6 invariants (forge reports 114 tests). 100% line, statement, branch, and function coverage on `Ostrakon.sol`. See VERIFICATION.md for the run.
 - Invariants run 256 runs × depth 64 by default (`profile.ci`: 1024 × 128) over four elections (open/manual, open/scheduled, secret, open with an allowlist and no direct registrations):
   - sum of tallies = `totalVotes` = number of successful `vote` or `revealVote` calls, and `totalVotes ≤ voterCount`
   - open ballots: no address ever has more than one successful vote; `hasVoted` agrees with history; only registered addresses voted
@@ -132,7 +137,6 @@ INFO:Slither:. analyzed (3 contracts with 102 detectors), 3 result(s) found
   - skip the Merkle proof check
   - complete the admin transfer in one step
 
-  Details in VERIFICATION.md.
 
 ## Frontend security rules
 - Raw errors, revert data, and stack traces are never rendered. `decodeError` maps custom-error **names** from the typed ABI to curated text. Anything unknown gets a generic message. Raw errors go to `console.error` only.

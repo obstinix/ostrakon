@@ -8,7 +8,7 @@ An *ostrakon* is a pottery shard. Athenians scratched a name on one to cast a vo
 
 The product's job is to make a public record easy to check, so the visual language borrows from ledgers and registers. It uses hairline rules, numbered rows, monospace figures with tabular numerals, and strong horizontal structure. It avoids soft cards floating in space. The look should feel trustworthy and precise because it looks like a record, not like marketing.
 
-**One light theme, done properly.** A dark theme would need a second contrast-verified palette and a second set of screenshots and checks. The brief allows doing one mode excellently, so I did. The network bar is the one ink-colored surface, which keeps "where am I, on what chain, as whom" visually separate from content.
+**One light theme, done properly.** A dark theme would need a second contrast-verified palette and a second set of screenshots and checks. The network bar is the one ink-colored surface, which keeps "where am I, on what chain, as whom" visually separate from content.
 
 ## Tokens
 Every color, type, space, and motion value lives in `web/src/styles/tokens.css`. `index.css` contains no hex values (checked with `grep -cE "#[0-9a-fA-F]{6}" web/src/styles/index.css` → `0`).
@@ -106,7 +106,7 @@ Everything animates **only `transform` and `opacity`**. The final value is alway
 - There is no scroll-jacking and no smooth-scroll library. Native and keyboard scrolling are untouched.
 - `prefers-reduced-motion: reduce` sets every duration token to 0ms and disables the scroll, tilt, count, and reveal effects. Values render final immediately. An E2E test checks this.
 - Background tabs pause `requestAnimationFrame`, so count-ups show the final value when the document isn't visible, never a stalled 0.
-- Measured: scrolling the whole election page at 4× CPU throttle, the longest frame was 4.3ms and none exceeded 16.7ms. See VERIFICATION.md.
+- Measured: scrolling the whole election page at 4× CPU throttle, the longest frame was 4.3ms and none exceeded 16.7ms.
 
 ## Accessibility
 - A skip link and landmarks (`header`, `nav`, `main`, `footer`, labeled regions). Every field has a `<label>`.
@@ -117,7 +117,7 @@ Everything animates **only `transform` and `opacity`**. The final value is alway
 - Lighthouse accessibility score: **100** on both desktop and mobile.
 
 ## Layout stability
-Lighthouse CLI on mobile first measured CLS 0.15. `main` was moving 162 px on first load. There were three causes, and all three are fixed. CLS is now **0** on mobile and desktop (VERIFICATION.md §6):
+Lighthouse CLI on mobile first measured CLS 0.15. `main` was moving 162 px on first load. There were three causes, and all three are fixed. CLS is now **0** on mobile and desktop (see VERIFICATION.md):
 1. wagmi reports "reconnecting" on every load, which delayed the no-wallet notice by a frame. The no-wallet state now wins on the first paint.
 2. The network bar wrapped freely at phone widths, so a block number appearing could add a line. Below 720 px it's now a fixed two-column grid, and the block number reserves `7ch`.
 3. Count-ups widened as they counted. The final value now reserves its width (see Motion).

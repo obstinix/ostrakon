@@ -1,7 +1,3 @@
-# Proposed CI workflow. INACTIVE: GitHub only runs workflows under .github/workflows/.
-# It has not been run. To enable it (this uses GitHub Actions, a hosted service):
-#   git mv docs/ci/github-actions.yml .github/workflows/ci.yml
-# Every command below passes locally; see docs/VERIFICATION.md.
 name: ci
 
 on:
