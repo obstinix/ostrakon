@@ -2,7 +2,7 @@
 // another network (chain id 4242), so every guard for real chains is active. Nothing leaves this machine.
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,7 +65,7 @@ function run(env: Record<string, string>, ...args: string[]) {
         OSTRAKON_DEPLOY_RPC: "",
         OSTRAKON_DEPLOY_KEY: "",
         OSTRAKON_PUBLIC_RPC: "",
-        OSTRAKON_PUBLIC_WS: "",
+        OSTRAKON_LOG_RANGE: "",
         OSTRAKON_CHAIN_NAME: "",
         ...env,
       },
@@ -80,6 +80,15 @@ const freshAddr = privateKeyToAccount(fresh).address;
 // Empty strings stand for "unset", so variables from the outer shell can't leak in.
 let r = run({});
 check(r.code === 1 && r.out.includes("OSTRAKON_DEPLOY_RPC"), "no RPC: refused", r.out);
+
+r = run({ OSTRAKON_DEPLOY_RPC: rpc });
+check(r.code === 1 && r.out.includes("no private key given"), "no key and no terminal to ask on: refused", r.out);
+
+r = run({ OSTRAKON_DEPLOY_RPC: rpc, OSTRAKON_DEPLOY_KEY: generatePrivateKey() }, "--chain", "sepolia");
+check(r.code === 1 && r.out.includes("not Sepolia"), "RPC on another chain than --chain: refused", r.out);
+
+r = run({}, "--chain", "nowhere");
+check(r.code === 1 && r.out.includes("--chain needs one of"), "unknown --chain: refused", r.out);
 
 r = run({ OSTRAKON_DEPLOY_RPC: rpc, OSTRAKON_DEPLOY_KEY: "0x1234" });
 check(r.code === 1 && r.out.includes("32-byte private key"), "malformed key: refused", r.out);
@@ -146,13 +155,14 @@ check(
   r.out,
 );
 
-r = run(env, "--yes", "--out", out);
+// Exported from a wallet: no 0x prefix.
+r = run({ ...env, OSTRAKON_DEPLOY_KEY: fresh.slice(2) }, "--yes", "--out", out);
 check(r.code === 0 && existsSync(out), "--yes: deploys and writes the record", r.out);
 const raw = readFileSync(out, "utf8");
 const d = parseDeployment(JSON.parse(raw));
 check(d !== null, "record matches the app's deployment schema", raw);
 check(d!.chainId === CHAIN && d!.chainName === "Test net", "record names the chain");
-check(d!.rpcUrl === publicRpc, "record carries the public RPC, not the deploy RPC");
+check(d!.rpcs.length === 1 && d!.rpcs[0]!.url === publicRpc, "record carries the public RPC, not the deploy RPC");
 check(!raw.includes("do-not-leak") && !r.out.includes("do-not-leak"), "the deploy RPC's API key appears nowhere");
 check(!r.out.includes(fresh.slice(2)) && !raw.includes(fresh.slice(2)), "the private key appears nowhere");
 const code = await pc.getCode({ address: d!.address });
@@ -160,6 +170,22 @@ check(!!code && code.length > 2, "contract code exists at the recorded address")
 const receipt = await pc.getTransactionReceipt({ hash: d!.deployTx });
 check(receipt.contractAddress?.toLowerCase() === d!.address.toLowerCase(), "deployTx created that address");
 check(receipt.blockNumber.toString() === d!.deployBlock, "deployBlock matches the receipt");
+
+const verify = (record: string) =>
+  spawnSync(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), "scripts/verify-remote.ts", record], {
+    cwd: root,
+    encoding: "utf8",
+  });
+const local = join(tmp, "local.json"); // the same record, read through this chain
+writeFileSync(local, JSON.stringify({ ...d, rpcs: [{ url: rpc, logRange: 1000 }] }));
+let v = verify(local);
+check(v.status === 0 && v.stdout.includes("exactly this build"), "verify:remote accepts it", v.stdout + v.stderr);
+writeFileSync(local, JSON.stringify({ ...d, rpcs: [{ url: rpc, logRange: 1000 }], address: freshAddr }));
+v = verify(local);
+check(v.status === 1 && v.stdout.includes("FAIL"), "verify:remote rejects another address", v.stdout + v.stderr);
+
+r = run(env, "--yes", "--out", out);
+check(r.code === 1 && r.out.includes("already exists"), "a second deployment over the same record: refused", r.out);
 
 console.log(`\n${passed} checks passed`);
 shutdown(0);

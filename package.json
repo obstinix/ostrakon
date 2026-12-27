@@ -2,7 +2,7 @@
   "name": "ostrakon",
   "version": "0.2.0",
   "private": true,
-  "description": "Blockchain e-voting DApp: per-election admins, forward-only phases, verifiable on-chain audit trail.",
+  "description": "Elections on a public blockchain: per-election admins, forward-only phases, verifiable on-chain audit trail.",
   "license": "BSL-1.0",
   "author": "Piyush Pandey (https://github.com/obstinix)",
   "repository": {
@@ -15,6 +15,7 @@
   },
   "scripts": {
     "dev": "tsx scripts/dev.ts",
+    "dev:demo": "tsx scripts/dev.ts --demo",
     "chain:build": "tsx scripts/forge.ts build && tsx scripts/gen-abi.ts",
     "test": "npm run test:contracts && npm run test:web",
     "test:contracts": "tsx scripts/forge.ts test",
@@ -32,9 +33,10 @@
     "build": "npm run chain:build && vite build --config web/vite.config.ts",
     "preview": "vite preview --config web/vite.config.ts",
     "keys": "tsx scripts/keys.ts",
-    "chain:deploy": "tsx scripts/deploy-local.ts",
+    "chain:deploy": "npm run chain:build && tsx scripts/deploy-local.ts",
     "test:e2e:all": "npm run chain:build && tsx scripts/e2e.ts --all",
-    "deploy:remote": "tsx scripts/deploy-remote.ts",
+    "deploy:remote": "npm run chain:build && tsx scripts/deploy-remote.ts",
+    "verify:remote": "npm run chain:build && tsx scripts/verify-remote.ts",
     "test:deploy": "npm run chain:build && tsx scripts/deploy-remote.check.ts"
   },
   "devDependencies": {
