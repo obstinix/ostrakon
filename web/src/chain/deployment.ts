@@ -6,6 +6,8 @@ export interface Deployment {
   chainName: string;
   rpcUrl: string;
   wsUrl?: string;
+  /** Block explorer origin, e.g. https://sepolia.etherscan.io. Absent for a local chain. */
+  explorerUrl?: string;
   address: Address;
   deployBlock: string; // decimal string (JSON has no bigint)
   deployTx: Hash;
@@ -34,6 +36,8 @@ export function parseDeployment(raw: unknown): Deployment | null {
     return null;
   }
   if (d.wsUrl !== undefined && typeof d.wsUrl !== "string") return null;
+  // Rendered as a link, so only an https origin is accepted.
+  if (d.explorerUrl !== undefined && (typeof d.explorerUrl !== "string" || !/^https:\/\//.test(d.explorerUrl))) return null;
   return d as unknown as Deployment;
 }
 
