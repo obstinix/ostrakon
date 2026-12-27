@@ -7,9 +7,10 @@ test.describe.configure({ mode: "serial" });
 const out = (name: string) => `docs/screenshots/${name}.png`;
 
 async function connect(page: import("@playwright/test").Page) {
-  const btn = page.getByRole("button", { name: "Connect wallet" });
-  await btn.click();
-  await expect(page.getByTestId("role")).not.toHaveText("Read-only");
+  const account = page.getByTestId("account");
+  await expect(account).toHaveText("Connect wallet");
+  await account.click();
+  await expect(account).toContainText("0x");
 }
 
 

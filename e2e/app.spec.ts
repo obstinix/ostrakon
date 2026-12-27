@@ -34,8 +34,17 @@ async function asMock(page: Page, account: number, extra: Record<string, unknown
 }
 
 async function connect(page: Page) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("role")).not.toHaveText("Read-only");
+  const account = page.getByTestId("account");
+  await expect(account).toHaveText("Connect wallet");
+  await account.click();
+  await expect(account).toContainText("0x");
+}
+
+/** The role is in the account menu: open it, check, close it. */
+async function expectRole(page: Page, role: string | RegExp) {
+  await page.getByTestId("account").click();
+  await expect(page.getByTestId("role")).toHaveText(role);
+  await page.keyboard.press("Escape");
 }
 
 /** Stub EIP-1193 provider: exercises the real `injected` connector path. */
@@ -124,14 +133,15 @@ const RPC = process.env.OSTRAKON_RPC ?? "http://127.0.0.1:8546";
 
 test.describe.configure({ mode: "serial" });
 
-test("read-only without a wallet: ledger, network bar, explanation", async ({ page }) => {
+test("read-only without a wallet: ledger, footer record, how to get a wallet", async ({ page }) => {
   await page.addInitScript(() => {
     window.__OSTRAKON_E2E__ = { mock: false };
   });
   await page.goto("/");
-  await expect(page.getByTestId("notice-no-wallet")).toBeVisible();
   await expect(page.getByTestId("block-number")).toHaveText(/#\d+/);
-  await expect(page.getByTestId("role")).toHaveText("Read-only");
+  await page.getByTestId("account").click();
+  await expect(page.getByRole("dialog", { name: "You need a wallet to vote" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".ledger-item")).toHaveCount(7);
   await expect(page.locator(".ledger")).toContainText("Student Council 2026");
   await page.goto("/e/3");
@@ -141,32 +151,31 @@ test("read-only without a wallet: ledger, network bar, explanation", async ({ pa
   await assertNoRawErrors(page);
 });
 
-test("locked wallet is detected and explained", async ({ page }) => {
+test("a locked wallet that refuses is explained next to the button", async ({ page }) => {
   await stubWallet(page, { locked: true, account: ACC[2]!, rpc: RPC });
   await page.goto("/");
-  await expect(page.getByTestId("notice-locked")).toBeVisible();
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("notice-wallet-error")).toContainText("You cancelled the request in your wallet.");
+  await page.getByTestId("account").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("You cancelled the request in your wallet.");
   await assertNoRawErrors(page);
 });
 
 test("wrong chain: switched on connect, detected when the wallet changes network, one-click fix", async ({ page }) => {
   await stubWallet(page, { chainId: "0x1", account: ACC[2]!, rpc: RPC });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByTestId("account").click();
   // Connecting from chain 1 asks the wallet to switch to the app's chain.
-  await expect(page.getByTestId("role")).toContainText("Voter");
+  await expect(page.getByTestId("account")).toContainText("0x3C44");
+  await expectRole(page, /Voter/);
   let calls = await page.evaluate(() => (window as unknown as { __stubCalls: string[] }).__stubCalls);
   expect(calls).toContain("wallet_switchEthereumChain");
 
   // The user then switches the wallet to another network.
   await page.evaluate(() => (window as unknown as { __stubSetChain: (c: string) => void }).__stubSetChain("0x1"));
-  await expect(page.getByTestId("notice-wrong-chain")).toBeVisible();
-  await expect(page.getByTestId("notice-wrong-chain")).toContainText("chain 1");
-  await expect(page.getByTestId("role")).toHaveText("Read-only");
-  await page.getByRole("button", { name: "Switch network" }).click();
-  await expect(page.getByTestId("notice-wrong-chain")).toHaveCount(0);
-  await expect(page.getByTestId("role")).toContainText("Voter");
+  await expect(page.getByTestId("account")).toHaveText("Switch to Anvil (local)");
+  await page.getByTestId("account").click();
+  await expect(page.getByTestId("account")).toContainText("0x3C44");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expectRole(page, /Voter/);
   calls = await page.evaluate(() => (window as unknown as { __stubCalls: string[] }).__stubCalls);
   expect(calls.filter((c) => c === "wallet_switchEthereumChain").length).toBeGreaterThanOrEqual(2);
 });
@@ -174,8 +183,8 @@ test("wrong chain: switched on connect, detected when the wallet changes network
 test("a rejected connection shows curated copy only", async ({ page }) => {
   await asMock(page, 2, { connectError: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("notice-wallet-error")).toContainText("You cancelled the request in your wallet.");
+  await page.getByTestId("account").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("You cancelled the request in your wallet.");
   await assertNoRawErrors(page);
 });
 
@@ -433,33 +442,6 @@ test("360px: no horizontal scroll, ledger rows stack", async ({ page }) => {
   await expect(page.locator(".ledger-cols")).toBeHidden();
 });
 
-test("360px: network bar values are not clipped", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 780 });
-  // Returns the labels of values cut off by their column. `only` limits the check.
-  const clipped = (only?: string[]) =>
-    page.locator(".netbar-items > div:visible").evaluateAll(
-      (items, only) =>
-        items
-          .map((d) => ({ label: d.querySelector("dt")?.textContent ?? "", d, dd: d.querySelector("dd")! }))
-          .filter(({ label }) => !only || only.includes(label))
-          // Either the value overflows itself, or the item cuts the value off.
-          .filter(({ d, dd }) => dd.scrollWidth > dd.clientWidth + 1 || d.scrollWidth > d.clientWidth + 1)
-          .map(({ label }) => label),
-      only,
-    );
-
-  await asMock(page, 3);
-  await page.goto("/");
-  await expect(page.getByTestId("role")).toHaveText("Read-only");
-  await expect(page.getByTestId("block-number")).toHaveText(/#\d+/);
-  expect(await clipped()).toEqual([]);
-
-  await connect(page);
-  await expect(page.getByTestId("role")).not.toHaveText("Read-only");
-  // A long role summary may end in an ellipsis by design; the others must fit.
-  expect(await clipped(["Chain", "Block", "Account"])).toEqual([]);
-});
-
 test("reduced motion: final values render immediately, no transitions", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
@@ -575,8 +557,8 @@ test("two-step admin hand-over: nominate, nominee accepts, roles switch", async 
 test("MetaMask: a wallet that doesn't know the chain gets it added (4902), then switches", async ({ page }) => {
   await stubWallet(page, { chainId: "0x1", account: ACC[2]!, rpc: RPC, unknownChain: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("role")).toContainText("Voter", { timeout: 10_000 });
+  await page.getByTestId("account").click();
+  await expect(page.getByTestId("account")).toContainText("0x3C44", { timeout: 10_000 });
   const calls = await page.evaluate(() => (window as unknown as { __stubCalls: string[] }).__stubCalls);
   const firstSwitch = calls.indexOf("wallet_switchEthereumChain");
   expect(firstSwitch).toBeGreaterThanOrEqual(0);
@@ -587,11 +569,10 @@ test("MetaMask: a wallet that doesn't know the chain gets it added (4902), then 
 test("MetaMask: locking the wallet (accounts emptied) drops back to read-only", async ({ page }) => {
   await stubWallet(page, { account: ACC[2]!, rpc: RPC });
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  await expect(page.getByTestId("role")).toContainText("Voter");
+  await page.getByTestId("account").click();
+  await expect(page.getByTestId("account")).toContainText("0x3C44");
   await page.evaluate(() => (window as unknown as { __stubSetAccounts: (a: string[]) => void }).__stubSetAccounts([]));
-  await expect(page.getByTestId("role")).toHaveText("Read-only");
-  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  await expect(page.getByTestId("account")).toHaveText("Connect wallet");
 });
 
 test("EIP-6963: several wallets are offered by name; the chosen one connects", async ({ page }) => {
@@ -647,11 +628,11 @@ test("EIP-6963: several wallets are offered by name; the chosen one connects", a
     announce();
   }, RPC);
   await page.goto("/");
-  await page.getByRole("button", { name: "Connect wallet" }).click();
-  const menu = page.getByRole("list", { name: "Choose a wallet" });
+  await page.getByTestId("account").click();
+  const menu = page.getByRole("dialog", { name: "Choose a wallet" });
   await expect(menu.getByRole("button", { name: "Shard Wallet" })).toBeVisible();
   await menu.getByRole("button", { name: "Kiln Wallet" }).click();
-  await expect(page.getByLabel("Network status")).toContainText("0x14dC");
+  await expect(page.getByTestId("account")).toContainText("0x14dC");
   await assertNoRawErrors(page);
 });
 
@@ -659,7 +640,7 @@ test("touch: tap a candidate card open and vote, no hover needed", async ({ page
   test.skip(!testInfo.project.use.hasTouch, "touch devices only");
   await asMock(page, 5); // registered in #1, hasn't voted
   await page.goto("/e/1");
-  await page.getByRole("button", { name: "Connect wallet" }).tap();
+  await page.getByTestId("account").tap();
   await expect(page.getByTestId("eligibility")).toContainText("You can vote");
   const face = page.getByTestId("candidate-0").locator(".card-face");
   await face.tap();
