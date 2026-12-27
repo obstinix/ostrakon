@@ -3,12 +3,12 @@ import { short } from "../lib/format";
 
 /** Copy-to-clipboard button with an announced confirmation. */
 export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1600);
+    if (result === "idle") return;
+    const t = setTimeout(() => setResult("idle"), result === "failed" ? 4_000 : 1_600);
     return () => clearTimeout(t);
-  }, [copied]);
+  }, [result]);
   return (
     <button
       type="button"
@@ -18,15 +18,16 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
         e.stopPropagation();
         try {
           await navigator.clipboard.writeText(value);
-          setCopied(true);
+          setResult("copied");
         } catch (err) {
           console.error("[ostrakon] clipboard", err);
+          setResult("failed");
         }
       }}
     >
-      <span aria-hidden="true">{copied ? "copied" : "copy"}</span>
+      <span aria-hidden="true">{result === "idle" ? "copy" : result === "copied" ? "copied" : "blocked"}</span>
       <span className="sr-only" aria-live="polite">
-        {copied ? `${label} copied` : ""}
+        {result === "copied" ? `${label} copied` : result === "failed" ? "Your browser blocked copying" : ""}
       </span>
     </button>
   );

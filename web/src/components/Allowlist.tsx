@@ -155,6 +155,7 @@ export function AllowlistLoader({
       <button type="button" className="btn btn-quiet" disabled={!pasted.trim()} onClick={() => void offer(pasted)}>
         Check this list
       </button>
+      {!pasted.trim() && <p className="why">Paste the list's contents to check it.</p>}
       {problem && <p className="inline-error">{problem}</p>}
     </div>
   );

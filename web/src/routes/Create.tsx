@@ -4,6 +4,7 @@ import { useAccount } from "../chain/hooks";
 import { decodeLogs, MIN_REVEAL_TIME } from "../chain/reads";
 import { isBusy, useTx } from "../chain/tx";
 import { TxStatus } from "../components/TxStatus";
+import { WalletGate } from "../components/WalletGate";
 import { useNow } from "../lib/useNow";
 
 const enc = new TextEncoder();
@@ -107,11 +108,6 @@ export function CreatePage() {
           Any account can create one and becomes its admin. Candidates are fixed once it's created, so check them now.
         </p>
       </header>
-      {!account && (
-        <p className="panel">
-          Connect a wallet on the right network to create an election. You can fill the form in now.
-        </p>
-      )}
       <form className="form" onSubmit={submit} noValidate>
         <label className="field">
           <span>Election name</span>
@@ -169,10 +165,13 @@ export function CreatePage() {
             ))}
           </ul>
         )}
+        {!account && <WalletGate to="to create this election. What you've typed here stays" />}
         <div className="btn-row">
-          <button type="submit" className="btn btn-solid" disabled={!account || isBusy(tx.state)}>
-            Create election
-          </button>
+          {account && (
+            <button type="submit" className="btn btn-solid" disabled={isBusy(tx.state)}>
+              Create election
+            </button>
+          )}
           <Link to="/" className="btn btn-quiet">
             Cancel
           </Link>

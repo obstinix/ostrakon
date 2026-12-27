@@ -1,16 +1,13 @@
 import { useRuntime } from "../chain/runtime";
-import { useWallet } from "../chain/wallet";
 import { short } from "../lib/format";
 
 /**
- * Explains every condition that would otherwise look like a blank or broken page:
- * chain unreachable, contract missing at the saved address, no/locked wallet, wrong chain,
- * and the last wallet error (already curated by decodeError).
+ * Explains the chain conditions that would otherwise look like a blank or broken page: chain
+ * unreachable, or no contract at the saved address. Wallet conditions live in the account control.
  */
 export function HealthNotice() {
   const { runtime, health } = useRuntime();
-  const wallet = useWallet();
-  const notices: { tone: "error" | "warn" | "info"; title: string; body: React.ReactNode; id: string }[] = [];
+  const notices: { tone: "error"; title: string; body: React.ReactNode; id: string }[] = [];
 
   if (health.rpc === "down") {
     notices.push({
@@ -38,51 +35,6 @@ export function HealthNotice() {
         </>
       ),
     });
-  }
-
-  switch (wallet.state.kind) {
-    case "no-wallet":
-      notices.push({
-        id: "no-wallet",
-        tone: "info",
-        title: "Read-only mode",
-        body: (
-          <>
-            No browser wallet was found. You can read every election, tally and audit record. To vote or run an
-            election, install a wallet such as MetaMask and reload.
-          </>
-        ),
-      });
-      break;
-    case "locked":
-      notices.push({
-        id: "locked",
-        tone: "warn",
-        title: "Your wallet is locked",
-        body: <>Unlock it, then choose Connect wallet. Everything stays readable meanwhile.</>,
-      });
-      break;
-    case "wrong-chain":
-      notices.push({
-        id: "wrong-chain",
-        tone: "warn",
-        title: "Wallet is on a different network",
-        body: (
-          <>
-            Your wallet is on chain <span className="mono">{wallet.state.chainId}</span>; Ostrakon is on{" "}
-            {runtime.chain.name} (<span className="mono">{runtime.chain.id}</span>).{" "}
-            <button type="button" className="btn-link" onClick={() => void wallet.switchChain()}>
-              Switch (or add) the network
-            </button>
-            .
-          </>
-        ),
-      });
-      break;
-  }
-
-  if (wallet.error) {
-    notices.push({ id: "wallet-error", tone: "warn", title: "Wallet", body: wallet.error.message });
   }
 
   if (notices.length === 0) return null;

@@ -13,6 +13,8 @@
   box-sizing: border-box;
 }
 html {
+  --header: 4.25rem;
+  scroll-padding-top: calc(var(--header) + var(--s-4));
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -257,124 +259,30 @@ main:focus {
   font-weight: 600;
 }
 
-/* ---------------------------------------------------------------- network bar + masthead */
-.netbar {
+/* ---------------------------------------------------------------- header */
+.masthead {
   position: sticky;
   top: 0;
   z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  padding: var(--s-2) var(--gutter);
-  background: var(--ink);
-  color: var(--on-solid);
-  font-size: var(--step--1);
-}
-.netbar-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-5);
-  margin: 0;
-  flex: 1;
-  min-width: 0;
-}
-.netbar-items > div {
-  display: flex;
-  gap: var(--s-2);
-  align-items: baseline;
-  min-width: 0;
-}
-.netbar dt {
-  color: var(--night-2);
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.netbar dd {
-  margin: 0;
-}
-.netbar [data-testid="block-number"] {
-  min-width: 7ch; /* room for a six-digit block number, so it grows without moving its neighbours */
-}
-.netbar .muted {
-  color: var(--night-2);
-}
-.netbar .copy {
-  color: var(--night-2);
-  border-bottom-color: var(--night-rule);
-}
-.netbar .copy:hover {
-  color: var(--on-solid);
-}
-.netbar :focus-visible {
-  outline-color: var(--night-focus);
-}
-.netbar .btn-quiet {
-  color: var(--on-solid);
-  border-color: var(--night-edge);
-  min-height: 2rem;
-}
-.netbar .btn-quiet:hover:not(:disabled) {
-  background: var(--night-hover);
-  color: var(--on-solid);
-}
-.netbar .btn-solid {
-  min-height: 2rem;
-}
-.chooser {
-  position: relative;
-}
-.chooser-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--s-1));
-  z-index: 30;
-  margin: 0;
-  padding: var(--s-2);
-  list-style: none;
-  display: grid;
-  gap: var(--s-1);
-  min-width: 12rem;
-  background: var(--ink);
-  border: 1px solid var(--night-edge);
-}
-.chooser-menu .btn {
-  width: 100%;
-  justify-content: flex-start;
-}
-.netbar-note {
-  color: var(--night-2);
-  white-space: nowrap;
-}
-.dot {
-  display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-right: var(--s-1);
-  border-radius: 50%;
-}
-.dot-live {
-  background: var(--live);
-}
-.dot-down {
-  background: var(--down);
-}
-
-.masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3) var(--s-5);
-  max-width: var(--page);
-  margin: 0 auto;
-  padding: var(--s-5) var(--gutter) var(--s-4);
+  background: var(--bone);
   border-bottom: 2px solid var(--ink);
+}
+.masthead-in {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--s-5);
+  max-width: var(--page);
+  height: var(--header);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
 }
 .wordmark {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
   gap: var(--s-2);
+  min-height: 2.75rem;
   font: 600 var(--step-2) / 1 var(--font-display);
   font-variation-settings: "opsz" 144;
   color: var(--ink);
@@ -382,6 +290,7 @@ main:focus {
   letter-spacing: -0.02em;
 }
 .wordmark svg {
+  flex: none;
   width: 1.6rem;
   height: 1.6rem;
 }
@@ -394,27 +303,447 @@ main:focus {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.masthead nav {
+.topnav {
+  display: flex;
+  align-self: stretch;
+  gap: var(--s-2);
+}
+.topnav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--s-3);
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.topnav a:hover {
+  color: var(--ink);
+}
+/* The current page is a notch of clay let into the header's own rule. */
+.topnav a::after {
+  content: "";
+  position: absolute;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: -2px;
+  height: 5px;
+  background: var(--clay);
+  clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--t-med) var(--ease-out);
+}
+.topnav a[aria-current] {
+  color: var(--ink);
+}
+.topnav a[aria-current]::after {
+  transform: none;
+}
+.topnav a:focus-visible,
+.menu a:focus-visible {
+  outline-offset: -4px;
+}
+.masthead-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-3);
+}
+.masthead-end .new-election {
+  white-space: nowrap;
+}
+.btn[aria-current="page"] {
+  background: var(--clay-deep);
+  border-color: var(--clay-deep);
+}
+
+/* One box for every wallet state, so connecting never moves its neighbours. */
+.account {
+  position: relative;
+}
+.account-btn {
+  width: 10.25rem;
+  height: 2.5rem;
+  padding: 0 var(--s-3);
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font: 600 var(--step--1) / 1 var(--font-body);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+.account-btn[aria-expanded="true"] {
+  background: var(--sand);
+}
+.account-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.account-on {
+  border-color: var(--rule-strong);
+  background: var(--paper);
+}
+.account-on .account-label {
+  justify-content: space-between;
+}
+.account-on .mono {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.account-wrong {
+  width: auto;
+  min-width: 10.25rem;
+  background: var(--ochre);
+  border-color: var(--ochre);
+  color: var(--on-solid);
+}
+.account-wrong[aria-expanded="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+/* Touch screens keep :hover after a tap, which would leave a wrong colour behind. */
+@media (hover: hover) {
+  .account-btn:hover {
+    background: var(--sand);
+  }
+  .account-wrong:hover {
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+}
+.chevron,
+.newtab,
+.menu-btn svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.menu-btn svg {
+  stroke-width: 2;
+}
+.chevron {
+  transition: transform var(--t-fast) var(--ease-out);
+}
+[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.shard {
+  flex: none;
+  color: var(--ink);
+}
+.shard path {
+  fill: currentColor;
+}
+.shard .shard-cut {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.shard-clay {
+  color: var(--clay);
+}
+.shard-olive {
+  color: var(--olive);
+}
+.shard-ochre {
+  color: var(--ochre);
+}
+.shard-oxblood {
+  color: var(--oxblood);
+}
+
+/* the panel under the account control */
+.pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 1.25rem);
+  width: 20rem;
+  max-height: calc(100vh - var(--header) - var(--s-5));
+  overflow: auto;
+  padding: var(--s-4);
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--offset);
+  font-size: 0.9375rem;
+  animation: pop-in var(--t-fast) var(--ease-out);
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.pop:focus {
+  outline: none;
+}
+.pop h2 {
+  font-size: var(--step-1);
+  margin-bottom: var(--s-2);
+}
+.pop p {
+  margin-bottom: var(--s-3);
+}
+.pop > :last-child {
+  margin-bottom: 0;
+}
+.pop-id {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.pop-id h2 {
+  margin: 0;
+}
+.pop-facts {
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) 0;
+  border-block: var(--hair);
+}
+.pop-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-1) 0;
+}
+.pop-facts dt {
+  color: var(--ink-3);
+}
+.pop-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.pop-actions,
+.pop-wallets {
+  list-style: none;
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 0;
+}
+.pop-wallets {
+  margin-bottom: var(--s-3);
+}
+.pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 var(--s-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font: 600 0.9375rem / 1.2 var(--font-body);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pop-row:hover {
+  background: var(--sand);
+}
+.pop-wallets .pop-row {
+  justify-content: flex-start;
+  min-height: 3.25rem;
+}
+.pop-last {
+  margin-inline: var(--s-2);
+  margin-top: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: var(--hair);
+}
+.pop-last .pop-row {
+  margin-inline: calc(-1 * var(--s-2));
+  width: calc(100% + 2 * var(--s-2));
+  color: var(--oxblood);
+}
+.wallet-icon {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 6px;
+}
+.wallet-letter {
+  display: grid;
+  place-items: center;
+  background: var(--sand);
+  font-family: var(--font-display);
+}
+.pop-main {
+  width: 100%;
+  min-height: 2.75rem;
+  justify-content: center;
+}
+.pop-main + .pop-actions {
+  margin-top: var(--s-3);
+}
+.pop-wait {
+  border-left: 3px solid var(--ochre);
+  padding-left: var(--s-3);
+}
+.pop-error {
+  border-left: 3px solid var(--oxblood);
+  padding-left: var(--s-3);
+  color: var(--oxblood);
+}
+.pop-foot {
+  color: var(--ink-3);
+  font-size: var(--step--1);
+}
+.pop-steps {
+  margin: 0 0 var(--s-4);
+  padding-left: var(--s-5);
+}
+.pop-steps li {
+  margin-bottom: var(--s-1);
+}
+.pop-steps a {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pop-steps .newtab {
+  margin-left: 2px;
+}
+
+.menu-btn,
+.menu {
+  display: none;
+}
+
+/* in-page wallet prompts, and the reason next to a disabled button */
+.gate {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-1) var(--s-5);
+  align-items: center;
+  gap: var(--s-3);
 }
-.masthead nav a {
-  color: var(--ink-2);
-  text-decoration: none;
-  font-weight: 600;
+.gate p {
+  margin: 0;
+}
+.why {
+  margin: 0;
+  color: var(--ink-3);
   font-size: var(--step--1);
-  letter-spacing: 0.03em;
-  padding: var(--s-1) 0;
-  border-bottom: 2px solid transparent;
 }
-.masthead nav a:hover {
-  color: var(--ink);
-  border-bottom-color: var(--rule-strong);
+
+@media (max-width: 859px) {
+  html {
+    --header: 4rem;
+  }
+  .masthead-in {
+    grid-template-columns: 1fr auto;
+    gap: var(--s-3);
+  }
+  .topnav,
+  .masthead-end .new-election {
+    display: none;
+  }
+  .masthead-end {
+    gap: var(--s-1);
+  }
+  .account {
+    position: static;
+  }
+  .account-btn,
+  .account-wrong {
+    width: 9.25rem;
+    min-width: 0;
+    height: 2.75rem;
+    padding: 0 var(--s-2);
+  }
+  .pop {
+    top: calc(100% + var(--s-2));
+    right: var(--gutter);
+    left: var(--gutter);
+    width: auto;
+    max-width: 24rem;
+    margin-left: auto;
+    font-size: var(--step-0);
+  }
+  .pop-row {
+    min-height: 3.25rem;
+    font-size: var(--step-0);
+  }
+  .pop-main {
+    min-height: 3rem;
+  }
+  .menu-btn {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-right: -0.6rem;
+    background: none;
+    border: 0;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .menu {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    display: block;
+    max-height: calc(100dvh - var(--header));
+    overflow: auto;
+    padding: var(--s-2) var(--gutter) var(--s-5);
+    background: var(--bone);
+    border-bottom: 2px solid var(--ink);
+    box-shadow: 0 0 0 100vmax rgb(30 27 22 / 0.45);
+    clip-path: inset(0 0 -100vmax 0);
+  }
+  .menu ul {
+    list-style: none;
+    margin: 0 0 var(--s-5);
+    padding: 0;
+  }
+  .menu li a {
+    display: flex;
+    align-items: center;
+    min-height: 4rem;
+    border-bottom: var(--hair);
+    color: var(--ink);
+    font: 560 var(--step-2) / 1.1 var(--font-display);
+    text-decoration: none;
+  }
+  .menu li a[aria-current] {
+    color: var(--clay-deep);
+  }
+  .menu li a[aria-current]::before {
+    content: "";
+    width: 5px;
+    height: 1.5rem;
+    margin-right: var(--s-3);
+    background: var(--clay);
+    clip-path: polygon(0 3px, 100% 0, 100% calc(100% - 3px), 0 100%);
+  }
+  .menu .btn {
+    width: 100%;
+    min-height: 3.25rem;
+    justify-content: center;
+    font-size: var(--step-0);
+  }
+  .menu-open {
+    overflow: hidden;
+  }
 }
-.masthead nav a.active {
-  color: var(--ink);
-  border-bottom-color: var(--clay);
+@media (max-width: 359px) {
+  .wordmark span {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- notices */
@@ -446,15 +775,6 @@ main:focus {
 }
 .notice-error h2 {
   color: var(--oxblood);
-}
-.notice-warn {
-  border-left-color: var(--ochre);
-}
-.notice-warn h2 {
-  color: var(--ochre);
-}
-.notice-info {
-  border-left-color: var(--ink-2);
 }
 
 /* ---------------------------------------------------------------- page scaffolding */
@@ -731,7 +1051,7 @@ main:focus {
   display: grid;
   gap: var(--s-4);
   position: sticky;
-  top: 4.5rem;
+  top: calc(var(--header) + var(--s-4));
 }
 .panel {
   background: var(--paper);
@@ -868,7 +1188,7 @@ main:focus {
 }
 .life-rail-inner {
   position: sticky;
-  top: 6rem;
+  top: calc(var(--header) + var(--s-6));
   height: 14rem;
 }
 .rail-track,
@@ -1266,9 +1586,65 @@ select:focus-visible {
 .colophon {
   max-width: var(--page);
   margin: 0 auto;
-  padding: var(--s-5) var(--gutter) var(--s-7);
-  border-top: 2px solid var(--ink);
+  padding: 0 var(--gutter) var(--s-7);
   font-size: var(--step--1);
+}
+.record {
+  display: grid;
+  grid-template-columns: 1.4fr 1.4fr 1fr;
+  margin: 0 0 var(--s-5);
+  border-top: 2px solid var(--ink);
+  border-bottom: var(--hair);
+}
+.record > div {
+  padding: var(--s-4) var(--s-4) var(--s-4) 0;
+}
+.record > div + div {
+  padding-left: var(--s-4);
+  border-left: var(--hair);
+}
+.record dt {
+  color: var(--ink-3);
+}
+.record dd {
+  margin: 0;
+  font-size: var(--step-0);
+}
+.reach {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-3);
+}
+.reach-up {
+  color: var(--olive);
+}
+.reach-down {
+  color: var(--oxblood);
+}
+.colophon-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-6);
+}
+.colophon-notes p {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .record {
+    grid-template-columns: 1fr;
+  }
+  .record > div,
+  .record > div + div {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    align-items: baseline;
+    padding: var(--s-3) 0;
+    border-left: 0;
+  }
+  .record > div + div {
+    border-top: var(--hair);
+  }
 }
 
 /* ---------------------------------------------------------------- responsive */
@@ -1285,39 +1661,6 @@ select:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .netbar {
-    flex-wrap: wrap;
-    align-items: start;
-  }
-  /* A fixed two-column grid: live values (block number, account, role) changing length can't
-     re-wrap the bar and push the page down (that was a 0.15 layout shift on mobile). */
-  .netbar-items {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s-1) var(--s-3);
-  }
-  /* Label above value: at 360px the Connect button leaves each column about 100px, too narrow
-     for a label and value side by side. Long values (role summaries) end in an ellipsis. */
-  .netbar-items > div {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .netbar-items dd {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* The chain id and the account's copy button don't fit a ~97px column; your wallet already
-     shows your own address, and the full value stays in the title. */
-  .netbar-chainid,
-  .netbar .copy {
-    display: none;
-  }
-  .netbar-contract {
-    display: none !important;
-  }
   .ledger-cols {
     display: none;
   }

@@ -21,13 +21,13 @@ import {
 } from "../chain/reads";
 import { useKeyBase, useRuntime } from "../chain/runtime";
 import { isBusy, useTx } from "../chain/tx";
-import { useWallet } from "../chain/wallet";
 import { Hex } from "../components/Copy";
 import { CountUp, FillBar, useReducedMotion, useScrollProgress, useTilt } from "../components/motion";
 import { AllowlistLoader, useAllowlistMembership, type Membership } from "../components/Allowlist";
 import { Pending } from "../components/Pending";
 import { PhaseMark } from "../components/PhaseMark";
 import { TxStatus } from "../components/TxStatus";
+import { WalletGate } from "../components/WalletGate";
 import { fmtTime, pct, plural, sameAddr } from "../lib/format";
 import { downloadReceipt, loadReceipt, newSalt, parseReceipt, saveReceipt, type Receipt } from "../lib/receipts";
 import { findChoice, recoveryMessage, saltFromSignature } from "../lib/recovery";
@@ -177,7 +177,7 @@ function NotFound() {
     <section className="page">
       <h1>No such election</h1>
       <p>
-        This contract has no election with that number. <Link to="/">Back to the ledger</Link>.
+        This contract has no election with that number. <Link to="/">Back to the elections</Link>.
       </p>
     </section>
   );
@@ -471,16 +471,12 @@ function Eligibility({
   membership: Membership;
   allow: AllowlistApi;
 }) {
-  const wallet = useWallet();
   const uri = useAllowlistUri(e);
   let title: string;
   let body: ReactNode;
   if (!account) {
     title = "Your eligibility";
-    body =
-      wallet.state.kind === "wrong-chain"
-        ? "Switch your wallet to the right network to see whether you can vote."
-        : "Connect a wallet to see whether this account can vote here.";
+    body = <WalletGate to="to see whether you can vote here" />;
   } else if (!status) {
     title = "Your eligibility";
     body = "Checking the voter list…";
@@ -532,7 +528,6 @@ function SecretPanel({
   allow: AllowlistApi;
 }) {
   const { runtime } = useRuntime();
-  const wallet = useWallet();
   const tx = useTx();
   const uri = useAllowlistUri(e);
   const commitment = useCommitment(e.id, account, !!status?.voted);
@@ -609,10 +604,7 @@ function SecretPanel({
   let body: ReactNode;
   if (!account) {
     title = "Your eligibility";
-    body =
-      wallet.state.kind === "wrong-chain"
-        ? "Switch your wallet to the right network to see whether you can vote."
-        : "Connect a wallet to see whether this account can vote here.";
+    body = <WalletGate to="to see whether you can vote here" />;
   } else if (!status) {
     title = "Your eligibility";
     body = "Checking the voter list…";
@@ -719,6 +711,7 @@ function SecretPanel({
           >
             Reveal with this receipt
           </button>
+          {!pasted.trim() && <span className="why">Paste the receipt first.</span>}
         </span>
         {pasteProblem && <span className="inline-error">{pasteProblem}</span>}
       </>
@@ -783,15 +776,18 @@ function Result({ e }: { e: ElectionDetail }) {
           Voting has ended. Anyone can record the result on chain: the contract computes the winner or a tie
           {e.secret ? " from the revealed votes" : ""}.
         </p>
-        <button
-          type="button"
-          className="btn btn-solid"
-          disabled={!account || isBusy(tx.state)}
-          onClick={() => void tx.run({ functionName: "finalize", args: [e.id] })}
-        >
-          Finalize result
-        </button>
-        {!account && <p className="muted small">Connect a wallet to send the transaction.</p>}
+        {account ? (
+          <button
+            type="button"
+            className="btn btn-solid"
+            disabled={isBusy(tx.state)}
+            onClick={() => void tx.run({ functionName: "finalize", args: [e.id] })}
+          >
+            Finalize result
+          </button>
+        ) : (
+          <WalletGate to="to record the result" />
+        )}
         <TxStatus state={tx.state} onDismiss={tx.reset} />
       </section>
     );

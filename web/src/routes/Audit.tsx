@@ -4,6 +4,7 @@ import { useAccount, useAuditLog, useElection, useElections, useMyCommits, useMy
 import { PHASES, type AuditEntry } from "../chain/reads";
 import { useRuntime } from "../chain/runtime";
 import { Hex } from "../components/Copy";
+import { WalletGate } from "../components/WalletGate";
 
 const EVENTS: AuditEntry["eventName"][] = [
   "ElectionCreated",
@@ -165,7 +166,7 @@ function VerifyMyVote() {
     <section id="verify" className="panel verify" aria-labelledby="verify-title" data-testid="verify">
       <h2 id="verify-title">Verify my vote</h2>
       {!account ? (
-        <p>Connect a wallet to look up the votes recorded for that account.</p>
+        <WalletGate to="to look up the votes recorded for your account" />
       ) : votes.isPending || commits.isPending ? (
         <p className="muted">Searching the logs for this account…</p>
       ) : records.length === 0 ? (

@@ -9,6 +9,7 @@ import { Hex as HexText } from "../components/Copy";
 import { Pending } from "../components/Pending";
 import { PhaseMark } from "../components/PhaseMark";
 import { TxStatus } from "../components/TxStatus";
+import { WalletGate } from "../components/WalletGate";
 import { fmtTime, plural, sameAddr } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { chunk, previewVoters } from "../lib/voters";
@@ -26,7 +27,7 @@ export function ManagePage() {
     return (
       <section className="page">
         <h1>No such election</h1>
-        <Link to="/">Back to the ledger</Link>
+        <Link to="/">Back to the elections</Link>
       </section>
     );
   }
@@ -40,8 +41,9 @@ export function ManagePage() {
         <h1 id="m-title">Admin only</h1>
         <p>
           Only this election's admin can manage it. The admin is <HexText value={e.admin} label="admin address" />.
-          {account ? " Your connected account is not the admin." : " Connect the admin's wallet to continue."}
+          {account && " Your connected account is not the admin."}
         </p>
+        <WalletGate to="that holds the admin account" />
         <Link to={`/e/${e.id.toString()}`}>Back to the election</Link>
       </section>
     );
@@ -254,8 +256,13 @@ function RegisterVoters({ e }: { e: ElectionDetail }) {
         disabled={preview.add.length === 0 || isBusy(tx.state)}
         onClick={() => void send()}
       >
-        Register {plural(preview.add.length, "voter")}
+        Register {preview.add.length ? plural(preview.add.length, "voter") : "voters"}
       </button>
+      {preview.add.length === 0 && (
+        <p className="why">
+          {raw.trim() ? "Nothing new to register in this list." : "Paste at least one address first."}
+        </p>
+      )}
       {progress && progress.total > 1 && (
         <p className="small mono">
           batch {progress.done}/{progress.total}
@@ -341,6 +348,7 @@ function TransferAdmin({ e }: { e: ElectionDetail }) {
       >
         Nominate
       </button>
+      {!trimmed && <p className="why">Enter an address first.</p>}
       <TxStatus state={tx.state} onDismiss={tx.reset} />
     </section>
   );
@@ -441,7 +449,12 @@ function Allowlist({ e }: { e: ElectionDetail }) {
               </>
             )}
           </div>
-          {preview.invalid.length > 0 && <p className="inline-error">Fix the invalid entries before building.</p>}
+          {preview.invalid.length > 0 ? (
+            <p className="inline-error">Fix the invalid entries before building.</p>
+          ) : (
+            preview.add.length === 0 && <p className="why">Add at least one address to build the list.</p>
+          )}
+          {uriBytes > 256 && <p className="inline-error">The link is too long to publish: the limit is 256 bytes.</p>}
           {built && (
             <p className="small">
               Root <HexText value={built.root} label="new allowlist root" />. Publish the list file at the link above (or

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address, EIP1193Provider } from "viem";
 import { useConnect, useConnection, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 import { decodeError, type Curated } from "./errors";
@@ -118,15 +118,17 @@ export function useMyVotes(account: Address | undefined) {
 
 export type WalletState =
   | { kind: "no-wallet" }
-  | { kind: "locked" }
   | { kind: "disconnected" }
+  /** Restoring the last session on page load. */
+  | { kind: "reconnecting" }
   | { kind: "connecting" }
   | { kind: "wrong-chain"; address: Address; chainId: number }
   | { kind: "connected"; address: Address; chainId: number };
 
-type MaybeMetaMask = EIP1193Provider & { _metamask?: { isUnlocked?: () => Promise<boolean> } };
+/** A request that is waiting for the user inside their wallet. */
+export type WalletRequest = { kind: "connect"; wallet: string } | { kind: "switch" };
 
-/** Derived wallet state plus the three actions the UI needs. */
+/** Derived wallet state plus the actions the UI needs. */
 export function useWalletController() {
   const { runtime } = useRuntime();
   const connection = useConnection();
@@ -134,8 +136,7 @@ export function useWalletController() {
   const connect = useConnect();
   const disconnect = useDisconnect();
   const switchChain = useSwitchChain();
-  // Seed from window.ethereum synchronously so the first paint already has the right notice
-  // (avoids a layout shift); the async probe below refines it (EIP-6963 wallets, lock state).
+  // Seed from window.ethereum synchronously; the async probe below refines it (EIP-6963 wallets).
   const [hasProvider, setHasProvider] = useState<boolean | null>(() =>
     typeof window !== "undefined" && "ethereum" in window && !!(window as { ethereum?: unknown }).ethereum
       ? true
@@ -143,33 +144,36 @@ export function useWalletController() {
         ? null
         : false,
   );
-  const [locked, setLocked] = useState(false);
   const [error, setError] = useState<Curated | null>(null);
+  const [request, setRequest] = useState<WalletRequest | null>(null);
+  /** Only the newest request may report back: an abandoned one can still settle much later. */
+  const attempt = useRef(0);
   /** Wallets that actually have a provider in this browser (EIP-6963 announcements included). */
   const [wallets, setWallets] = useState<WalletOption[]>([]);
 
-  // Detect whether any wallet is installed, and whether an installed MetaMask is locked.
+  // Detect which wallets are installed.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       let found = false;
-      let isLocked = false;
       const usable: WalletOption[] = [];
       for (const c of connectors) {
         try {
-          const p = (await c.getProvider()) as MaybeMetaMask | undefined;
+          const p = (await c.getProvider()) as EIP1193Provider | undefined;
           if (!p) continue;
           found = true;
-          usable.push({ id: c.uid, name: c.name, generic: c.id === "injected" });
-          const unlocked = await p._metamask?.isUnlocked?.();
-          if (unlocked === false) isLocked = true;
+          usable.push({
+            id: c.uid,
+            name: c.id === "injected" ? "Browser wallet" : c.name,
+            icon: safeIcon(c.icon),
+            generic: c.id === "injected",
+          });
         } catch (err) {
           console.error("[ostrakon] provider probe failed", err);
         }
       }
       if (!cancelled) {
         setHasProvider(found);
-        setLocked(isLocked);
         setWallets(pickWallets(usable));
       }
     })();
@@ -178,60 +182,94 @@ export function useWalletController() {
     };
   }, [connectors, connection.status]);
 
-  let state: WalletState;
-  if (connection.status === "connected") {
-    state =
-      connection.chainId === runtime.chain.id
-        ? { kind: "connected", address: connection.address, chainId: connection.chainId }
-        : { kind: "wrong-chain", address: connection.address, chainId: connection.chainId };
-  } else if (hasProvider === false) {
+  const { status, address, chainId } = connection;
+  const state = useMemo<WalletState>(() => {
+    if (status === "connected" && address && chainId !== undefined) {
+      return { kind: chainId === runtime.chain.id ? "connected" : "wrong-chain", address, chainId };
+    }
     // Checked before "reconnecting": wagmi briefly reports reconnecting on every load, and with no
-    // wallet there is nothing to reconnect. Deciding "no wallet" on the first paint keeps the
-    // read-only notice from popping in and shifting the page (measured: 0.15 CLS on mobile).
-    state = { kind: "no-wallet" };
-  } else if (connection.status === "connecting" || connection.status === "reconnecting" || connect.isPending) {
-    state = { kind: "connecting" };
-  } else if (locked) {
-    state = { kind: "locked" };
-  } else {
-    state = { kind: "disconnected" };
-  }
+    // wallet there is nothing to reconnect.
+    if (hasProvider === false) return { kind: "no-wallet" };
+    if (request?.kind === "connect") return { kind: "connecting" };
+    if (status === "reconnecting") return { kind: "reconnecting" };
+    return { kind: "disconnected" };
+  }, [status, address, chainId, runtime.chain.id, hasProvider, request]);
 
-  const doConnect = useCallback(async (walletId?: string) => {
+  /** Runs one wallet request; resolves true only if it succeeded and is still the current one. */
+  const ask = useCallback(async (req: WalletRequest, send: () => Promise<unknown>): Promise<boolean> => {
+    const mine = ++attempt.current;
     setError(null);
-    // An explicit choice, else the only usable wallet, else the first one found.
-    const chosen = walletId ?? wallets[0]?.id;
-    const connector = connectors.find((c) => c.uid === chosen) ?? connectors[0];
-    if (!connector) return;
+    setRequest(req);
     try {
-      await connect.mutateAsync({ connector, chainId: runtime.chain.id });
+      await send();
+      return mine === attempt.current;
     } catch (err) {
-      setError(decodeError(err));
+      if (mine === attempt.current) setError(decodeError(err));
+      return false;
+    } finally {
+      if (mine === attempt.current) setRequest(null);
     }
-  }, [connect, connectors, wallets, runtime.chain.id]);
+  }, []);
 
-  const doSwitch = useCallback(async () => {
+  const connectAsync = connect.mutateAsync;
+  const doConnect = useCallback(
+    async (walletId?: string): Promise<boolean> => {
+      // An explicit choice, else the only usable wallet, else the first one found.
+      const chosen = walletId ?? wallets[0]?.id;
+      const connector = connectors.find((c) => c.uid === chosen) ?? connectors[0];
+      if (!connector) return false;
+      const name = wallets.find((w) => w.id === connector.uid)?.name ?? "your wallet";
+      return ask({ kind: "connect", wallet: name }, () => connectAsync({ connector, chainId: runtime.chain.id }));
+    },
+    [ask, connectAsync, connectors, wallets, runtime.chain.id],
+  );
+
+  const switchAsync = switchChain.mutateAsync;
+  const doSwitch = useCallback(
+    // wagmi falls back to wallet_addEthereumChain when the wallet doesn't know the chain.
+    () => ask({ kind: "switch" }, () => switchAsync({ chainId: runtime.chain.id })),
+    [ask, switchAsync, runtime.chain.id],
+  );
+
+  /** Stop waiting for the wallet. The wallet's own prompt can't be closed from here. */
+  const abandon = useCallback(() => {
+    attempt.current++;
+    setRequest(null);
     setError(null);
-    try {
-      // wagmi falls back to wallet_addEthereumChain when the wallet doesn't know the chain.
-      await switchChain.mutateAsync({ chainId: runtime.chain.id });
-    } catch (err) {
-      setError(decodeError(err));
-    }
-  }, [switchChain, runtime.chain.id]);
+  }, []);
 
+  const disconnectNow = disconnect.mutate;
   const doDisconnect = useCallback(() => {
-    setError(null);
-    disconnect.mutate();
-  }, [disconnect]);
+    abandon();
+    disconnectNow();
+  }, [abandon, disconnectNow]);
 
-  return { state, error, wallets, connect: doConnect, switchChain: doSwitch, disconnect: doDisconnect };
+  return useMemo(
+    () => ({
+      state,
+      error,
+      request,
+      wallets,
+      connect: doConnect,
+      switchChain: doSwitch,
+      disconnect: doDisconnect,
+      abandon,
+    }),
+    [state, error, request, wallets, doConnect, doSwitch, doDisconnect, abandon],
+  );
+}
+
+/** EIP-6963 icons are data URIs. Anything else would make this page fetch a URL chosen by an extension. */
+export function safeIcon(icon: string | undefined): string | undefined {
+  const trimmed = icon?.trim();
+  return trimmed && /^data:image\//i.test(trimmed) ? trimmed : undefined;
 }
 
 export interface WalletOption {
   /** wagmi connector uid */
   id: string;
   name: string;
+  icon?: string;
   /** The generic window.ethereum connector (not an EIP-6963 announcement). */
   generic: boolean;
 }

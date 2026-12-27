@@ -8,7 +8,7 @@ An *ostrakon* is a pottery shard. Athenians scratched a name on one to cast a vo
 
 The product's job is to make a public record easy to check, so the visual language borrows from ledgers and registers. It uses hairline rules, numbered rows, monospace figures with tabular numerals, and strong horizontal structure. It avoids soft cards floating in space. The look should feel trustworthy and precise because it looks like a record, not like marketing.
 
-**One light theme, done properly.** A dark theme would need a second contrast-verified palette and a second set of screenshots and checks. The network bar is the one ink-colored surface, which keeps "where am I, on what chain, as whom" visually separate from content.
+**One light theme, done properly.** A dark theme would need a second contrast-verified palette and a second set of screenshots and checks.
 
 ## Tokens
 Every color, type, space, and motion value lives in `web/src/styles/tokens.css`. `index.css` contains no hex values (checked with `grep -cE "#[0-9a-fA-F]{6}" web/src/styles/index.css` → `0`).
@@ -20,7 +20,7 @@ Contrast ratios are WCAG 2.x, computed with the relative-luminance formula by a 
 | `--bone` | `#efe9dd` | page background | n/a | n/a |
 | `--paper` | `#f8f4eb` | raised surfaces, panels, cards | n/a | n/a |
 | `--sand` | `#e4dbcb` | sunken fills, disabled, fresh audit rows | n/a | n/a |
-| `--ink` | `#1e1b16` | primary text, rules, network bar | **14.20** | **15.64** |
+| `--ink` | `#1e1b16` | primary text, rules | **14.20** | **15.64** |
 | `--ink-2` | `#4f483d` | secondary text | 7.47 | 8.22 |
 | `--ink-3` | `#6b6253` | tertiary text (never on sand: 4.37) | 4.97 | 5.47 |
 | `--rule` | `#b9ad97` | decorative hairlines only | 1.83 | 2.02 |
@@ -31,15 +31,6 @@ Contrast ratios are WCAG 2.x, computed with the relative-luminance formula by a 
 | `--ochre` | `#7d5a0c` | pending, Registration phase | 5.20 | 5.73 |
 | `--oxblood` | `#8e2a22` | errors, failed transactions | 6.94 | 7.64 |
 | `--on-solid` | `#f8f4eb` | text on clay (5.71) and ink (15.64) fills | n/a | n/a |
-
-The network bar has `--ink` as its background:
-
-| Token | Hex | Role | On ink |
-|---|---|---|---|
-| `--night-2` | `#b8ad99` | labels and secondary text | 7.74 |
-| `--night-edge` | `#8d8371` | quiet button border | 4.59 |
-| `--night-focus` | `#e9a07c` | focus ring | 8.00 |
-| `--live` / `--down` | `#9cb86a` / `#e07a68` | chain status dot. The word beside it carries the meaning; color is never the only signal. | 7.75 / 5.85 |
 
 **Hue check.** Every token's hue (HSL) falls between **4° and 82°**: red, clay, ochre, and olive. Nothing is in the 180–300° band where blue, indigo, cyan, teal, purple, and violet live. The hues come from a script over `tokens.css`, run during development.
 
@@ -66,7 +57,11 @@ All faces are self-hosted through `@fontsource` and bundled by Vite, so the app 
 The scale runs from `--step--1` (13px) to `--step-4` (a fluid `clamp(2.25rem … 3.5rem)`). Body line-height is 1.55, and the measure is limited to 68ch.
 
 ## Layout and components
-- **The network bar is persistent and sticky.** It shows chain, live block, account, role, contract, and connect. At 720px and below, the contract item hides, but the contract address stays in the How-it-works text and the audit trail. Each label also sits above its value, and the chain id and the account's copy button hide, so every value fits its column at 360px (an E2E test checks nothing is clipped).
+- **One header, one wallet control.** Logo, three sections, New election, then a single account button that changes with the wallet: connect, check your wallet, account, or switch network. Everything about the account (network, role, balance, copy, explorer, Disconnect) is in the panel under it, and so are wallet problems, so they never push the page down. The button is the same element and the same size in every state, so focus survives and nothing moves. The current page is a clay notch in the header's rule.
+- **The account mark is a potsherd.** Its outline, color and scratches come from the address (`lib/shard.ts`). It is decorative: the address is always written beside it.
+- **Phones get a menu, not wrapped links.** Below 860px the sections and New election move into a panel with rows at least 48px tall, and the page behind is inert while it is open.
+- **Contract, network and latest block are in the footer**, linked to the block explorer when the deployment names one.
+- **A disabled button says why**, and an action that needs a wallet is replaced by the button that connects one.
 - **The ledger is a numbered register,** not a card grid.
   - Rows get a clay left border plus a paper fill on hover or focus-within.
   - Each row expands in place to show its on-chain record: creation tx, block, admin, and window, each with a copy button.
@@ -119,5 +114,5 @@ Everything animates **only `transform` and `opacity`**. The final value is alway
 ## Layout stability
 Lighthouse CLI on mobile first measured CLS 0.15. `main` was moving 162 px on first load. There were three causes, and all three are fixed. CLS is now **0** on mobile and desktop (see VERIFICATION.md):
 1. wagmi reports "reconnecting" on every load, which delayed the no-wallet notice by a frame. The no-wallet state now wins on the first paint.
-2. The network bar wrapped freely at phone widths, so a block number appearing could add a line. Below 720 px it's now a fixed two-column grid, and the block number reserves `7ch`.
+2. The old network bar wrapped freely at phone widths, so a block number appearing could add a line. Live values are now in the footer, and an E2E test checks that the header keeps its size in every wallet state.
 3. Count-ups widened as they counted. The final value now reserves its width (see Motion).
