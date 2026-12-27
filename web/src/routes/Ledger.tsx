@@ -5,6 +5,7 @@ import { useAccount, useAuditLog, useElections, useMyStatuses } from "../chain/h
 import type { AuditEntry, ElectionSummary, VoterStatus } from "../chain/reads";
 import { useRuntime } from "../chain/runtime";
 import { Hex } from "../components/Copy";
+import { EmptyLedger } from "../components/EmptyLedger";
 import { CountUp, Reveal } from "../components/motion";
 import { PhaseMark } from "../components/PhaseMark";
 import { fmtTime, plural, sameAddr } from "../lib/format";
@@ -66,14 +67,7 @@ export function LedgerPage() {
         </p>
       )}
       {elections.isError && <p className="inline-error">Couldn't read the elections. Retrying when the chain responds.</p>}
-      {elections.isSuccess && list.length === 0 && (
-        <div className="empty">
-          <p>No elections yet.</p>
-          <Link className="btn btn-solid" to="/new">
-            Create the first one
-          </Link>
-        </div>
-      )}
+      {elections.isSuccess && list.length === 0 && <EmptyLedger />}
 
       {list.length > 0 && (
         <>
@@ -174,7 +168,7 @@ function LedgerRow({ e, status, isAdmin, connected, created }: {
         <dl className="kv">
           <div>
             <dt>Created in tx</dt>
-            <dd>{created ? <Hex value={created.txHash} label="creation transaction hash" head={10} tail={8} /> : "…"}</dd>
+            <dd>{created ? <Hex explore="tx" value={created.txHash} label="creation transaction hash" head={10} tail={8} /> : "…"}</dd>
           </div>
           <div>
             <dt>Block</dt>
@@ -183,7 +177,7 @@ function LedgerRow({ e, status, isAdmin, connected, created }: {
           <div>
             <dt>Admin</dt>
             <dd>
-              <Hex value={e.admin} label="admin address" />
+              <Hex explore="address" value={e.admin} label="admin address" />
             </dd>
           </div>
           <div>

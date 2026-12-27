@@ -1,6 +1,13 @@
 import { Link } from "react-router";
+import { isLocal } from "../chain/deployment";
+import { useRuntime } from "../chain/runtime";
+import { Explore } from "../components/Explore";
+import { Faucets } from "../components/Faucets";
 
 export function HowPage() {
+  const { runtime } = useRuntime();
+  const { deployment, chain } = runtime;
+  const local = isLocal(deployment);
   return (
     <article className="page narrow prose" aria-labelledby="how-title">
       <header className="page-head">
@@ -10,10 +17,35 @@ export function HowPage() {
 
       <h2>The pieces</h2>
       <p>
-        A single smart contract holds every election: its name, candidates, voter list, phase and tallies. This page is
+        A single smart contract holds every election: its name, candidates, voter list, phase and tallies. This site is
         only a reader and a transaction builder. Every number it shows comes from the contract, and every change goes
         through a transaction you sign in your own wallet.
       </p>
+
+      <h2>Where it runs</h2>
+      {local ? (
+        <p>
+          This copy runs on a local development chain on this computer. It is lost when the chain stops.{" "}
+          <code>npm run keys</code> prints test accounts to import into a wallet. Their keys are public: never use them
+          on a real network.
+        </p>
+      ) : (
+        <>
+          <p>
+            The{" "}
+            <Explore kind="address" value={deployment.address}>
+              contract
+            </Explore>{" "}
+            is on {chain.name}, a public Ethereum test network. The elections are real records that anyone can check,
+            but its coins are free test coins with no value. Test networks are eventually shut down, and the elections
+            on them go too.
+          </p>
+          <p>
+            Reading needs nothing. To create an election or vote you need a wallet with a little test ETH for the
+            network fee. <Faucets />
+          </p>
+        </>
+      )}
 
       <h2>An election's life</h2>
       <ol>
@@ -126,15 +158,12 @@ export function HowPage() {
           <strong>Inclusion isn't guaranteed.</strong> A node operator could delay transactions, which matters most
           near a scheduled close.
         </li>
-        <li>This is a teaching project without an external audit. Don't use it for binding elections.</li>
+        <li>
+          <strong>No external audit.</strong> Nobody independent has reviewed the contract, and it runs on a test
+          network. Don't use it for elections with real consequences.
+        </li>
       </ul>
 
-      <h2>Trying it locally</h2>
-      <p>
-        <code>npm run dev</code> starts a local chain with seven demo elections. Import one of the printed test keys
-        (<code>npm run keys</code>) into a browser wallet to vote or administer. Those keys are public: never use them
-        on a real network.
-      </p>
     </article>
   );
 }

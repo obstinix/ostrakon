@@ -1,5 +1,7 @@
+import { isLocal } from "../chain/deployment";
 import { useRuntime } from "../chain/runtime";
 import { short } from "../lib/format";
+import { Explore } from "./Explore";
 
 /**
  * Explains the chain conditions that would otherwise look like a blank or broken page: chain
@@ -7,6 +9,8 @@ import { short } from "../lib/format";
  */
 export function HealthNotice() {
   const { runtime, health } = useRuntime();
+  const { deployment, chain } = runtime;
+  const local = isLocal(deployment);
   const notices: { tone: "error"; title: string; body: React.ReactNode; id: string }[] = [];
 
   if (health.rpc === "down") {
@@ -14,10 +18,15 @@ export function HealthNotice() {
       id: "rpc-down",
       tone: "error",
       title: "Can't reach the chain",
-      body: (
+      body: local ? (
         <>
-          Nothing is answering at <code>{runtime.deployment.rpcUrl}</code>. If you are running locally, start it again
-          with <code>npm run dev</code>. This page reconnects by itself; until then it shows the last data it read.
+          Nothing is answering at <code>{deployment.rpcs[0]?.url}</code>. Start it again with <code>npm run dev</code>.
+          This page reconnects by itself; until then it shows the last data it read.
+        </>
+      ) : (
+        <>
+          None of the public {chain.name} nodes this page uses is answering. Check your internet connection. This page
+          keeps trying by itself; until then it shows the last data it read.
         </>
       ),
     });
@@ -26,12 +35,19 @@ export function HealthNotice() {
       id: "stale",
       tone: "error",
       title: "The contract isn't at the saved address",
-      body: (
+      body: local ? (
         <>
-          The chain is up, but there's no contract code at <code>{short(runtime.deployment.address, 10, 6)}</code>.
-          This usually means the local chain restarted and lost its state. Run <code>npm run chain:deploy</code> to
-          deploy and seed it again; this page picks it up by itself. Anything still shown below was read before the
-          restart and is not on this chain.
+          The chain is up, but there's no contract code at <code>{short(deployment.address, 10, 6)}</code>. The local
+          chain probably restarted and lost its state. Run <code>npm run chain:deploy</code> to deploy it again; this
+          page picks it up by itself. Anything still shown below was read before the restart and is not on this chain.
+        </>
+      ) : (
+        <>
+          {chain.name} is answering, but there's no contract code at{" "}
+          <Explore kind="address" value={deployment.address}>
+            <code>{short(deployment.address, 10, 6)}</code>
+          </Explore>
+          . The network may have been reset. Anything still shown below was read earlier.
         </>
       ),
     });

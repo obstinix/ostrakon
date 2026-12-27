@@ -1,20 +1,9 @@
-import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { isLocal } from "../chain/deployment";
 import { useRuntime } from "../chain/runtime";
-import { explorerLink } from "../lib/explorer";
 import { short } from "../lib/format";
 import { CopyButton } from "./Copy";
-
-/** Links to the block explorer where the chain has one; plain text on a local chain. */
-function Explore({ href, children }: { href: string | undefined; children: ReactNode }) {
-  if (!href) return <>{children}</>;
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-      <span className="sr-only"> (block explorer, opens in a new tab)</span>
-    </a>
-  );
-}
+import { Explore } from "./Explore";
 
 export function Footer({ inert }: { inert: boolean }) {
   const { runtime, health } = useRuntime();
@@ -28,7 +17,7 @@ export function Footer({ inert }: { inert: boolean }) {
         <div>
           <dt>Contract</dt>
           <dd>
-            <Explore href={explorerLink(deployment, "address", deployment.address)}>
+            <Explore kind="address" value={deployment.address}>
               <code title={deployment.address}>{short(deployment.address, 10, 8)}</code>
             </Explore>{" "}
             <CopyButton value={deployment.address} label="contract address" />
@@ -45,7 +34,7 @@ export function Footer({ inert }: { inert: boolean }) {
           <dt>Latest block</dt>
           <dd data-testid="block-number">
             {block ? (
-              <Explore href={explorerLink(deployment, "block", block)}>
+              <Explore kind="block" value={block}>
                 <code>#{block}</code>
               </Explore>
             ) : (
@@ -56,7 +45,11 @@ export function Footer({ inert }: { inert: boolean }) {
       </dl>
       <div className="colophon-notes">
         <p>
-          Votes become <strong>public</strong> on chain once they are counted. <Link to="/how">How it works</Link>
+          {isLocal(deployment)
+            ? "This is a local development chain. "
+            : `Ostrakon runs on the ${chain.name} test network and uses free test coins, not real money. `}
+          Votes become <strong>public</strong> once they are counted. The contract has had no external audit.{" "}
+          <Link to="/how">How it works</Link>
         </p>
         <p className="muted">
           Developed by Piyush Pandey (obstinix).{" "}

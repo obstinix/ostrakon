@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useAccount } from "../chain/hooks";
 import { decodeLogs, MIN_REVEAL_TIME } from "../chain/reads";
 import { isBusy, useTx } from "../chain/tx";
 import { TxStatus } from "../components/TxStatus";
 import { WalletGate } from "../components/WalletGate";
+import { EXAMPLE, startsFromExample } from "../lib/example";
 import { useNow } from "../lib/useNow";
 
 const enc = new TextEncoder();
@@ -67,8 +68,9 @@ export function CreatePage() {
   const account = useAccount();
   const tx = useTx();
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [cands, setCands] = useState("");
+  const fromExample = startsFromExample(useLocation().state);
+  const [name, setName] = useState<string>(fromExample ? EXAMPLE.name : "");
+  const [cands, setCands] = useState(fromExample ? EXAMPLE.candidates.join("\n") : "");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [secret, setSecret] = useState(false);
@@ -108,15 +110,20 @@ export function CreatePage() {
           Any account can create one and becomes its admin. Candidates are fixed once it's created, so check them now.
         </p>
       </header>
+      {fromExample && (
+        <p className="from-example" role="status">
+          This starts from the example. Change anything you like: nothing is sent until you create the election.
+        </p>
+      )}
       <form className="form" onSubmit={submit} noValidate>
         <label className="field">
           <span>Election name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" placeholder="For example: Chess club president" />
           <small className="mono">{bytes(name.trim())}/80 bytes</small>
         </label>
         <label className="field">
           <span>Candidates, one per line</span>
-          <textarea value={cands} onChange={(e) => setCands(e.target.value)} rows={6} spellCheck={false} />
+          <textarea value={cands} onChange={(e) => setCands(e.target.value)} rows={6} spellCheck={false} placeholder={"First candidate\nSecond candidate"} />
           <small className="mono">{check.candidates.length} listed · 2 to 32 · each up to 64 bytes</small>
         </label>
         <fieldset className="field-row ballot-mode">

@@ -209,7 +209,7 @@ function RegisterVoters({ e }: { e: ElectionDetail }) {
       <h2 id="rv-title">Register voters</h2>
       <label className="field">
         <span>Paste addresses (one per line, or separated by commas or spaces)</span>
-        <textarea value={raw} onChange={(ev) => setRaw(ev.target.value)} rows={6} spellCheck={false} className="mono" />
+        <textarea value={raw} onChange={(ev) => setRaw(ev.target.value)} rows={6} spellCheck={false} className="mono" placeholder={"0x… (42 characters)\n0x… (42 characters)"} />
       </label>
       {raw.trim() && (
         <div className="preview" aria-live="polite" data-testid="voter-preview">
@@ -331,7 +331,7 @@ function TransferAdmin({ e }: { e: ElectionDetail }) {
       )}
       <label className="field">
         <span>{pending ? "Nominate someone else instead" : "Nominate a new admin"}</span>
-        <input className="mono" value={to} onChange={(ev) => setTo(ev.target.value)} spellCheck={false} />
+        <input className="mono" value={to} onChange={(ev) => setTo(ev.target.value)} spellCheck={false} placeholder="0x… (42 characters)" />
       </label>
       {trimmed && !valid && (
         <p className="inline-error">
@@ -407,6 +407,7 @@ function Allowlist({ e }: { e: ElectionDetail }) {
               rows={5}
               spellCheck={false}
               className="mono"
+              placeholder={"0x… (42 characters)\n0x… (42 characters)"}
             />
           </label>
           {raw.trim() && (

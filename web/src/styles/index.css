@@ -833,10 +833,86 @@ main:focus {
   /* Reserve roughly the height of a typical ledger so the footer doesn't jump when rows arrive. */
   min-height: 24rem;
 }
-.empty {
+.first {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: var(--s-6) var(--s-7);
+  align-items: center;
+  border-top: var(--hair);
+  padding-top: var(--s-6);
+}
+.first-start {
+  justify-self: start;
+}
+.first-start p {
+  margin: var(--s-2) 0 var(--s-5);
+  max-width: 34ch;
+}
+.example {
+  margin: 0;
+  padding: var(--s-5);
   border: 1px dashed var(--rule-strong);
-  padding: var(--s-6);
+}
+.example-mark {
+  margin: 0 0 var(--s-3);
+  color: var(--ochre);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.example h3 {
+  margin: 0;
+  font-size: var(--step-2);
+}
+.sherds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-4) 0;
+  padding: 0;
+  list-style: none;
+}
+.sherds li {
+  display: grid;
+  place-items: center;
+}
+.sherds li > * {
+  grid-area: 1 / 1;
+}
+.sherds svg {
+  width: 100%;
+  fill: var(--sand);
+  stroke: var(--clay);
+  stroke-width: 1.5;
+}
+.sherds span {
+  max-width: 78%;
+  color: var(--clay-deep);
+  font-family: var(--font-display);
+  font-size: clamp(0.875rem, 0.7rem + 0.6vw, 1.1875rem);
+  line-height: 1.15;
   text-align: center;
+}
+.example figcaption {
+  margin-bottom: var(--s-4);
+  color: var(--ink-2);
+  font-size: var(--step--1);
+}
+.from-example {
+  margin: 0 0 var(--s-5);
+  padding-left: var(--s-3);
+  border-left: 3px solid var(--ochre);
+}
+@media (max-width: 720px) {
+  .first {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .example {
+    padding: var(--s-4);
+  }
+}
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
 }
 .inline-error {
   color: var(--oxblood);
@@ -1353,11 +1429,20 @@ main:focus {
   color: var(--oxblood);
   font-weight: 600;
 }
+.tx-rejected .tx-line,
+.tx-unconfirmed .tx-line {
+  color: var(--ochre);
+  font-weight: 600;
+}
+.tx-help:empty {
+  display: none;
+}
 .tx-confirmed .tx-line {
   color: var(--olive);
   font-weight: 600;
 }
-.tx-hash {
+.tx-hash,
+.tx-help {
   margin: var(--s-1) 0 0;
 }
 
