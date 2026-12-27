@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useAccount, useAuditLog, useElection, useElections, useMyCommits, useMyVotes } from "../chain/hooks";
+import { useAccount, useAuditLog, useElection, useElections, useLogProgress, useMyCommits, useMyVotes } from "../chain/hooks";
 import { PHASES, type AuditEntry } from "../chain/reads";
 import { useRuntime } from "../chain/runtime";
 import { Hex } from "../components/Copy";
@@ -49,6 +49,7 @@ export function AuditPage() {
   const [kind, setKind] = useState<string>("all");
   const elections = useElections();
   const log = useAuditLog();
+  const progress = useLogProgress();
   const liveKeys = useMemo(() => new Set(live.map((l) => l.key)), [live]);
 
   const rows = useMemo(() => {
@@ -100,9 +101,18 @@ export function AuditPage() {
           </div>
         </div>
         <p className="muted small" aria-live="polite">
-          {log.isSuccess ? `${rows.length} event${rows.length === 1 ? "" : "s"}` : "Reading logs…"}
+          {log.isSuccess
+            ? rows.length === 0 && log.data.length === 0
+              ? "No events yet. Creating an election records the first one."
+              : `${rows.length} event${rows.length === 1 ? "" : "s"}`
+            : log.isError
+              ? ""
+              : progress === null
+                ? "Reading events…"
+                : `Reading the full history, block by block: ${progress}%. This browser keeps it for next time.`}
         </p>
-        <table className="table">
+        {log.isError && <LogProblem onRetry={() => void log.refetch()} />}
+        <table className="table" hidden={rows.length === 0}>
           <thead>
             <tr>
               <th scope="col">Block</th>
@@ -128,7 +138,7 @@ export function AuditPage() {
                   <Args ev={r} />
                 </td>
                 <td data-label="Transaction">
-                  <Hex value={r.txHash} label="transaction hash" head={10} tail={6} />
+                  <Hex explore="tx" value={r.txHash} label="transaction hash" head={10} tail={6} />
                 </td>
               </tr>
             ))}
@@ -136,6 +146,17 @@ export function AuditPage() {
         </table>
       </section>
     </section>
+  );
+}
+
+function LogProblem({ onRetry }: { onRetry: () => void }) {
+  return (
+    <p className="inline-error" role="alert">
+      None of the public nodes returned the event history.{" "}
+      <button type="button" className="btn-link" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
   );
 }
 
@@ -167,6 +188,8 @@ function VerifyMyVote() {
       <h2 id="verify-title">Verify my vote</h2>
       {!account ? (
         <WalletGate to="to look up the votes recorded for your account" />
+      ) : votes.isError ? (
+        <LogProblem onRetry={() => void votes.refetch()} />
       ) : votes.isPending || commits.isPending ? (
         <p className="muted">Searching the logs for this account…</p>
       ) : records.length === 0 ? (
@@ -201,7 +224,7 @@ function VerifyMyVote() {
                         <dt>Sealed in block</dt>
                         <dd>
                           <span className="mono">{r.commit.blockNumber.toString()}</span>{" "}
-                          <Hex value={r.commit.txHash} label="sealed vote transaction hash" head={8} tail={6} />
+                          <Hex explore="tx" value={r.commit.txHash} label="sealed vote transaction hash" head={8} tail={6} />
                         </dd>
                       </div>
                     )}
@@ -210,7 +233,7 @@ function VerifyMyVote() {
                         <dt>{r.commit ? "Revealed in block" : "Block"}</dt>
                         <dd>
                           <span className="mono">{r.vote.blockNumber.toString()}</span>{" "}
-                          <Hex value={r.vote.txHash} label="vote transaction hash" head={8} tail={6} />
+                          <Hex explore="tx" value={r.vote.txHash} label="vote transaction hash" head={8} tail={6} />
                         </dd>
                       </div>
                     )}

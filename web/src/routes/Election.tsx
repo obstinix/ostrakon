@@ -74,7 +74,7 @@ function ElectionLoaded({ e, status, account }: { e: ElectionDetail; status?: Vo
           <PhaseMark phase={e.phase} secret={e.secret} finalized={e.finalized} />
           {e.secret && <span className="tag tag-ink">Secret ballot</span>}
           <span>
-            Admin <Hex value={e.admin} label="admin address" />
+            Admin <Hex explore="address" value={e.admin} label="admin address" />
           </span>
           <span className="mono small">created block {e.createdBlock.toString()}</span>
           {isAdmin && (
@@ -934,6 +934,14 @@ function Lifecycle({ e }: { e: ElectionDetail }) {
         </div>
         <ol className="chain" aria-label="Events in block order">
           <span ref={drawRef} className="chain-line" aria-hidden="true" />
+          {log.isError && (
+            <li className="inline-error" role="alert">
+              The nodes didn't return this election's events.{" "}
+              <button type="button" className="btn-link" onClick={() => void log.refetch()}>
+                Try again
+              </button>
+            </li>
+          )}
           {groups.map((g, gi) => (
             <li key={g.phase} className={`band ${gi > step ? "band-future" : ""}`}>
               <h3 className="band-title">
@@ -941,7 +949,7 @@ function Lifecycle({ e }: { e: ElectionDetail }) {
                 {gi > step && <span className="muted small"> · not reached</span>}
               </h3>
               {g.events.length === 0 ? (
-                <p className="muted small band-empty">{gi > step ? "Nothing yet." : "No events in this phase."}</p>
+                <p className="muted small band-empty">{gi > step ? "Nothing yet." : log.isSuccess ? "No events in this phase." : log.isError ? "Unknown." : "Reading events…"}</p>
               ) : (
                 <ol className="blocks">
                   {g.events.map((ev) => (
@@ -950,7 +958,7 @@ function Lifecycle({ e }: { e: ElectionDetail }) {
                       <span className="block-ev">{eventLabel(ev, e)}</span>
                       <span className="block-args">{describe(ev, e)}</span>
                       <span className="block-tx">
-                        <Hex value={ev.txHash} label="transaction hash" head={8} tail={6} />
+                        <Hex explore="tx" value={ev.txHash} label="transaction hash" head={8} tail={6} />
                       </span>
                     </li>
                   ))}

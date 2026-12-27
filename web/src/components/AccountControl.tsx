@@ -7,6 +7,7 @@ import { useWallet } from "../chain/wallet";
 import { chainLabel, fmtBalance, roleSummary } from "../lib/account";
 import { explorerLink } from "../lib/explorer";
 import { sameAddr, short } from "../lib/format";
+import { Faucets } from "./Faucets";
 import { Shard } from "./Shard";
 
 /**
@@ -173,6 +174,11 @@ function AccountPanel({ address, titleId }: { address: Address; titleId: string 
           </dd>
         </div>
       </dl>
+      {balance.data === 0n && !!runtime.deployment.faucets?.length && (
+        <p className="pop-foot">
+          You need a little to vote or create an election. <Faucets />
+        </p>
+      )}
       <ul className="pop-actions">
         <li>
           <CopyRow value={address} idle="Copy address" done="Address copied" />

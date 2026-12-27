@@ -8,7 +8,6 @@ import {
   InsufficientFundsError,
   TimeoutError,
   UserRejectedRequestError,
-  WaitForTransactionReceiptTimeoutError,
   WebSocketRequestError,
 } from "viem";
 import { PHASES } from "./reads";
@@ -85,18 +84,11 @@ export function decodeError(err: unknown): Curated {
     if (hasCode(err, -32002)) {
       return { code: "pending-request", message: "Your wallet already has a request open. Open the wallet to continue." };
     }
-    if (err.walk((e) => e instanceof WaitForTransactionReceiptTimeoutError)) {
-      return {
-        code: "receipt-timeout",
-        message:
-          "Sent, but not confirmed after 3 minutes. It may still go through: check the audit trail before trying again.",
-      };
-    }
     if (err.walk((e) => e instanceof InsufficientFundsError)) {
-      return { code: "funds", message: "This account doesn't have enough ETH to pay for gas." };
+      return { code: "funds", message: "This account doesn't have enough test ETH to pay the network fee." };
     }
     if (err.walk((e) => e instanceof HttpRequestError || e instanceof WebSocketRequestError || e instanceof TimeoutError)) {
-      return { code: "network", message: "Couldn't reach the chain. Check that the local node is running." };
+      return { code: "network", message: "Couldn't reach the network. Check your connection and try again." };
     }
   }
   if (hasCode(err, 4001)) return { code: "rejected", message: "You cancelled the request in your wallet." };

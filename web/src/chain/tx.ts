@@ -1,12 +1,24 @@
 // Transactions as a first-class UI state:
-//   simulating -> awaiting-signature -> pending(hash) -> confirmed(block, confirmations) | failed
-// Every write is simulated against the chain first, so predictable reverts never reach the wallet.
+//   simulating -> awaiting-signature -> pending(hash) -> confirmed(block, confirmations)
+//   rejected     the user said no in the wallet: nothing was sent
+//   failed       it didn't happen: refused before sending, cancelled, or mined and reverted (has a hash)
+//   unconfirmed  sent, outcome unknown: the network stopped answering or took too long
+// Every write is checked against the chain and the account's balance first, so predictable failures
+// never reach the wallet.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import type { ContractFunctionArgs, ContractFunctionName, Hash, ReplacementReason, TransactionReceipt } from "viem";
+import type {
+  ContractFunctionArgs,
+  ContractFunctionName,
+  Hash,
+  PublicClient,
+  ReplacementReason,
+  TransactionReceipt,
+} from "viem";
 import { useConnection } from "wagmi";
 import { writeContract } from "wagmi/actions";
 import { ostrakonAbi } from "../generated/ostrakonAbi";
+import { fmtBalance } from "../lib/account";
 import { decodeError, type Curated } from "./errors";
 import { useRuntime } from "./runtime";
 
@@ -19,6 +31,8 @@ export type TxState =
   | { status: "awaiting-signature" }
   | { status: "pending"; hash: Hash }
   | { status: "confirmed"; hash: Hash; blockNumber: bigint }
+  | { status: "rejected"; error: Curated }
+  | { status: "unconfirmed"; hash: Hash }
   | { status: "failed"; error: Curated; hash?: Hash };
 
 export interface TxCall<N extends WriteName = WriteName> {
@@ -37,6 +51,30 @@ export function replacementOutcome(reason: ReplacementReason): "same-action" | "
 
 /** How long to wait for inclusion before telling the user to check back. */
 export const RECEIPT_TIMEOUT_MS = 180_000;
+
+/** Explains a balance that can't pay the network fee, or null if it can. */
+export function feeProblem(balance: bigint, fee: bigint | null): Curated | null {
+  if (balance > 0n && (fee === null || balance >= fee)) return null;
+  if (balance === 0n) {
+    return { code: "funds", message: "This account has no test ETH, and every transaction pays a small network fee. Nothing was sent." };
+  }
+  return {
+    code: "funds",
+    message: `This account has ${fmtBalance(balance)} test ETH, but the network fee may be up to ${fmtBalance(fee!)}. Nothing was sent.`,
+  };
+}
+
+/** Balance and the most this call should cost. A failed estimate isn't a reason to stop: the wallet makes its own. */
+async function checkFunds(client: PublicClient, call: { account: `0x${string}` } & Record<string, unknown>) {
+  const [balance, fee] = await Promise.all([
+    client.getBalance({ address: call.account }),
+    Promise.all([client.estimateContractGas(call as never), client.estimateFeesPerGas()]).then(
+      ([gas, fees]) => gas * fees.maxFeePerGas,
+      () => null,
+    ),
+  ]);
+  return feeProblem(balance, fee);
+}
 
 export function useTx() {
   const { runtime } = useRuntime();
@@ -63,20 +101,27 @@ export function useTx() {
       let hash: Hash | undefined;
       try {
         setState({ status: "simulating" });
-        const { request } = await runtime.client.simulateContract({
+        const target = {
           address: runtime.deployment.address,
           abi: ostrakonAbi,
           functionName: call.functionName,
           args: call.args,
           account: connection.address,
-        } as never);
+        };
+        const [{ request }, unfunded] = await Promise.all([
+          runtime.client.simulateContract(target as never),
+          checkFunds(runtime.client, target),
+        ]);
+        if (unfunded) {
+          setState({ status: "failed", error: unfunded });
+          return null;
+        }
         setState({ status: "awaiting-signature" });
         hash = await writeContract(runtime.wagmi, { ...(request as object), chainId: runtime.chain.id } as never);
         setState({ status: "pending", hash });
         let replaced: ReplacementReason | null = null;
         const receipt = await runtime.client.waitForTransactionReceipt({
           hash,
-          pollingInterval: 500,
           timeout: RECEIPT_TIMEOUT_MS,
           onReplaced: (r) => {
             replaced = r.reason;
@@ -110,7 +155,10 @@ export function useTx() {
         await qc.invalidateQueries({ queryKey: ["ostrakon"] });
         return receipt;
       } catch (err) {
-        setState({ status: "failed", error: decodeError(err), ...(hash ? { hash } : {}) });
+        const error = decodeError(err);
+        // Once there is a hash the transaction is out: not hearing back doesn't mean it failed.
+        if (hash) setState({ status: "unconfirmed", hash });
+        else setState({ status: error.code === "rejected" ? "rejected" : "failed", error });
         return null;
       } finally {
         busy.current = false;

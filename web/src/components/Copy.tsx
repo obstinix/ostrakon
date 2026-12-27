@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { short } from "../lib/format";
+import { Explore } from "./Explore";
 
 /** Copy-to-clipboard button with an announced confirmation. */
 export function CopyButton({ value, label }: { value: string; label: string }) {
@@ -33,20 +34,30 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** Monospace, truncated hex value (address or hash) with full value on hover/focus and a copy button. */
-export function Hex({ value, label, head, tail, copy = true }: {
+/** Monospace, truncated hex value with the full value on hover, a copy button and, given `explore`, an explorer link. */
+export function Hex({ value, label, head, tail, copy = true, explore }: {
   value: string;
   label: string;
   head?: number;
   tail?: number;
   copy?: boolean;
+  explore?: "address" | "tx";
 }) {
+  const code = (
+    <code title={value}>
+      <span className="sr-only">{label}: </span>
+      {short(value, head, tail)}
+    </code>
+  );
   return (
     <span className="hex">
-      <code title={value}>
-        <span className="sr-only">{label}: </span>
-        {short(value, head, tail)}
-      </code>
+      {explore ? (
+        <Explore kind={explore} value={value}>
+          {code}
+        </Explore>
+      ) : (
+        code
+      )}
       {copy && <CopyButton value={value} label={label} />}
     </span>
   );
