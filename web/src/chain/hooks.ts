@@ -1,18 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Address, EIP1193Provider } from "viem";
 import { useConnect, useConnection, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 import { decodeError, type Curated } from "./errors";
 import {
-  findMyCommits,
-  findMyVotes,
   getCommitment,
   getAllVoters,
-  getAuditLog,
   getElectionDetail,
   getVoterStatus,
   listElections,
   listVoterStatuses,
+  msToScheduledChange,
+  recordsOf,
+  type AuditEntry,
+  type ElectionSummary,
 } from "./reads";
 import { useKeyBase, useRuntime } from "./runtime";
 
@@ -22,6 +23,11 @@ function useReady(): boolean {
   return health.rpc === "up" && health.code === "present";
 }
 
+/** A schedule opens and closes voting without a transaction, so no event announces it: read again then. */
+function untilScheduled(list: ElectionSummary[] | undefined, blockTime: number): number | false {
+  return list ? msToScheduledChange(list, Date.now(), blockTime) : false;
+}
+
 export function useElections() {
   const { runtime } = useRuntime();
   const base = useKeyBase();
@@ -29,6 +35,7 @@ export function useElections() {
     queryKey: [...base, "elections"],
     queryFn: () => listElections(runtime.client, runtime.deployment.address),
     enabled: useReady(),
+    refetchInterval: (q) => untilScheduled(q.state.data, runtime.deployment.blockTime),
   });
 }
 
@@ -49,6 +56,7 @@ export function useElection(id: bigint | null) {
     queryKey: [...base, "election", id?.toString()],
     queryFn: () => getElectionDetail(runtime.client, runtime.deployment.address, id!),
     enabled: useReady() && id !== null,
+    refetchInterval: (q) => untilScheduled(q.state.data && [q.state.data], runtime.deployment.blockTime),
   });
 }
 
@@ -73,16 +81,6 @@ export function useCommitment(id: bigint | null, account: Address | undefined, e
   });
 }
 
-export function useMyCommits(account: Address | undefined) {
-  const { runtime } = useRuntime();
-  const base = useKeyBase();
-  return useQuery({
-    queryKey: [...base, "myCommits", account],
-    queryFn: () => findMyCommits(runtime.client, runtime.deployment.address, runtime.deployBlock, account!),
-    enabled: useReady() && !!account,
-  });
-}
-
 export function useVoters(id: bigint | null) {
   const { runtime } = useRuntime();
   const base = useKeyBase();
@@ -93,25 +91,37 @@ export function useVoters(id: bigint | null) {
   });
 }
 
-export function useAuditLog(electionId?: bigint) {
+/** The contract's events, oldest first: all of them, or a selection. */
+function useLog(select: (log: AuditEntry[]) => AuditEntry[], enabled = true) {
   const { runtime } = useRuntime();
   const base = useKeyBase();
   return useQuery({
-    queryKey: [...base, "audit", electionId?.toString() ?? "all"],
-    queryFn: () =>
-      getAuditLog(runtime.client, runtime.deployment.address, runtime.deployBlock, { electionId }),
-    enabled: useReady(),
+    queryKey: [...base, "log"],
+    queryFn: () => runtime.logs.read(),
+    enabled: useReady() && enabled,
+    select,
   });
 }
 
+export function useAuditLog(electionId?: bigint) {
+  return useLog(
+    useCallback((log) => (electionId === undefined ? log : log.filter((l) => l.electionId === electionId)), [electionId]),
+  );
+}
+
 export function useMyVotes(account: Address | undefined) {
+  return useLog(useCallback((log) => (account ? recordsOf(log, "Voted", account) : []), [account]), !!account);
+}
+
+export function useMyCommits(account: Address | undefined) {
+  return useLog(useCallback((log) => (account ? recordsOf(log, "VoteCommitted", account) : []), [account]), !!account);
+}
+
+/** How far a long event history has been read, in percent; null when there is nothing to wait for. */
+export function useLogProgress(): number | null {
   const { runtime } = useRuntime();
-  const base = useKeyBase();
-  return useQuery({
-    queryKey: [...base, "myVotes", account],
-    queryFn: () => findMyVotes(runtime.client, runtime.deployment.address, runtime.deployBlock, account!),
-    enabled: useReady() && !!account,
-  });
+  const p = useSyncExternalStore(runtime.logs.subscribe, runtime.logs.progress);
+  return p ? Math.floor((p.done / p.total) * 100) : null;
 }
 
 // ------------------------------------------------------------------ wallet

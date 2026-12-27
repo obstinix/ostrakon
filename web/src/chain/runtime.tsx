@@ -1,58 +1,87 @@
-// The single chain layer: clients, wagmi config, chain health and live event subscription.
-// Everything chain-related in the UI reads from here; listeners are created once and torn down
+// The single chain layer: clients, wagmi config, chain health and the event history.
+// Everything chain-related in the UI reads from here; timers are created once and torn down
 // on unmount.
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  createPublicClient,
-  defineChain,
-  fallback,
-  http,
-  webSocket,
-  type Chain,
-  type PublicClient,
-  type WatchContractEventReturnType,
-} from "viem";
+import { createPublicClient, defineChain, fallback, http, type Chain, type PublicClient } from "viem";
 import { createConfig, WagmiProvider, type Config, type CreateConnectorFn } from "wagmi";
-import { ostrakonAbi } from "../generated/ostrakonAbi";
-import type { Deployment } from "./deployment";
-import { decodeLogs, type AuditEntry } from "./reads";
+import { isLocal, type Deployment } from "./deployment";
+import { browserStore, createLogReader, toStored, type LogReader, type LogSource } from "./logs";
+import { firstElectionBlock, type AuditEntry } from "./reads";
 
 export interface Runtime {
   deployment: Deployment;
   chain: Chain;
   client: PublicClient;
-  /** Fail-fast HTTP client for liveness checks (no retries, short timeout). */
+  /** Fail-fast client for liveness checks (no retries, short timeout). */
   health: PublicClient;
   wagmi: Config;
-  deployBlock: bigint;
+  /** The contract's event history. */
+  logs: LogReader;
+  /** How often to look for a new block, in ms: once per block, within reason. */
+  pollMs: number;
 }
 
 export function createRuntime(deployment: Deployment, connectors: CreateConnectorFn[]): Runtime {
+  const { rpcs, address, explorerUrl } = deployment;
   const chain = defineChain({
     id: deployment.chainId,
     name: deployment.chainName,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: {
-      default: { http: [deployment.rpcUrl], ...(deployment.wsUrl ? { webSocket: [deployment.wsUrl] } : {}) },
-    },
+    rpcUrls: { default: { http: rpcs.map((r) => r.url) } },
+    // Passed on to wallets that have to add the chain first.
+    ...(explorerUrl ? { blockExplorers: { default: { name: "Explorer", url: explorerUrl } } } : {}),
     testnet: true,
   });
-  const transport = deployment.wsUrl
-    ? fallback([webSocket(deployment.wsUrl, { retryCount: 1 }), http(deployment.rpcUrl)])
-    : http(deployment.rpcUrl);
-  const client = createPublicClient({ chain, transport, pollingInterval: 1_000 }) as PublicClient;
-  const health = createPublicClient({
+  const pollMs = Math.min(Math.max(deployment.blockTime * 1_000, 1_000), 15_000);
+  const through = (opts: { retryCount: number; timeout: number }) =>
+    fallback(
+      rpcs.map((r) => http(r.url, opts)),
+      { retryCount: 0 },
+    );
+  const transport = through({ retryCount: 1, timeout: 10_000 });
+  const client = createPublicClient({
     chain,
-    transport: http(deployment.rpcUrl, { retryCount: 0, timeout: 2_500 }),
+    transport,
+    pollingInterval: Math.min(Math.max(pollMs / 3, 500), 4_000),
   }) as PublicClient;
+  const health = createPublicClient({ chain, transport: through({ retryCount: 0, timeout: 4_000 }) }) as PublicClient;
   const wagmi = createConfig({
     chains: [chain],
     connectors,
-    transports: { [chain.id]: http(deployment.rpcUrl) },
+    transports: { [chain.id]: transport },
     multiInjectedProviderDiscovery: true,
   });
-  return { deployment, chain, client, health, wagmi, deployBlock: BigInt(deployment.deployBlock) };
+
+  const sources = rpcs.flatMap((r): LogSource[] => {
+    if (r.logRange === undefined) return [];
+    const node = createPublicClient({ chain, transport: http(r.url, { retryCount: 0, timeout: 15_000 }) });
+    return [
+      {
+        range: r.logRange,
+        head: () => node.getBlockNumber({ cacheTime: 0 }),
+        finalized: async () => (await node.getBlock({ blockTag: "finalized" })).number,
+        logs: async (fromBlock, toBlock) => (await node.getLogs({ address, fromBlock, toBlock })).map(toStored),
+      },
+    ];
+  });
+  const logs = createLogReader({
+    address,
+    sources,
+    // deployedAt keeps a redeployed local chain (same address, same transaction) apart from the last one.
+    store: browserStore(`${chain.id}:${address.toLowerCase()}:${deployment.deployTx}:${deployment.deployedAt}`),
+    firstBlock: () => firstElectionBlock(client, address),
+  });
+  return { deployment, chain, client, health, wagmi, logs, pollMs };
+}
+
+/**
+ * The block to show after a node answers `next`. Public nodes run a few blocks apart, so a lower
+ * number there is a slower node, not news. A local chain that goes backwards was restarted.
+ */
+export function nextBlock(prev: bigint | null, next: bigint, local: boolean): { block: bigint; reset: boolean } {
+  if (prev === null || next >= prev) return { block: next, reset: false };
+  return local ? { block: next, reset: true } : { block: prev, reset: false };
 }
 
 // ------------------------------------------------------------------ health
@@ -111,91 +140,111 @@ function ChainWatcher({ runtime, children }: { runtime: Runtime; children: React
   const [live, setLive] = useState<AuditEntry[]>([]);
   const lastBlock = useRef<bigint | null>(null);
   const rpcUp = useRef<boolean | null>(null);
-  const { client, deployment } = runtime;
+  const { deployment } = runtime;
 
-  // Block number + chain reset detection + code presence. One eth_blockNumber per second on a
-  // no-retry HTTP client, so an outage shows within ~2s. viem's watchBlockNumber is not used here:
-  // it ignores block numbers that go backwards, which is exactly what a restarted chain does.
+  // One loop per block: block number, whether the contract is there, and new events. It stops while
+  // the tab is hidden and catches up the moment it is visible again.
   useEffect(() => {
     let cancelled = false;
+    let busy = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
-    const { health: probe } = runtime;
+    let missing = 0;
+    let known: Set<string> | null = null;
+    /** Nodes may serve state a block later than logs, so what an event changed is read twice. */
+    let settle = false;
+    const local = isLocal(deployment);
+    const { health: probe, logs, pollMs } = runtime;
+    const refresh = () => qc.invalidateQueries({ queryKey: ["ostrakon"] });
+
     const checkCode = async () => {
       try {
         const code = await probe.getCode({ address: deployment.address });
-        if (!cancelled) setHealth((h) => ({ ...h, code: code && code !== "0x" ? "present" : "missing" }));
+        if (cancelled) return;
+        const present = !!code && code !== "0x";
+        missing = present ? 0 : missing + 1;
+        // One public node saying "nothing there" may just be behind: ask again before believing it.
+        if (!present && !local && missing < 2) return;
+        setHealth((h) => ({ ...h, code: present ? "present" : "missing" }));
       } catch (err) {
         console.error("[ostrakon] getCode failed", err);
       }
     };
-    const tick = async () => {
+
+    const readEvents = async () => {
       try {
-        const block = await probe.getBlockNumber({ cacheTime: 0 });
+        const entries = await logs.read();
+        if (cancelled) return;
+        const before = known;
+        known = new Set(entries.map((e) => e.key));
+        const fresh = before ? entries.filter((e) => !before.has(e.key)) : [];
+        if (fresh.length > 0) {
+          setLive((prev) => [...fresh.reverse(), ...prev].slice(0, 50));
+          settle = true;
+          void refresh();
+        } else if (settle) {
+          settle = false;
+          void refresh();
+        }
+      } catch (err) {
+        console.error("[ostrakon] couldn't read the event history", err);
+        if (!cancelled) void refresh(); // without events, the state itself still has to stay current
+      }
+    };
+
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      let next = pollMs;
+      try {
+        const answer = await probe.getBlockNumber({ cacheTime: 0 });
         if (cancelled) return;
         const prev = lastBlock.current;
+        const { block, reset } = nextBlock(prev, answer, local);
         lastBlock.current = block;
-        const reset = prev !== null && block < prev;
         const recovering = !rpcUp.current;
         rpcUp.current = true;
-        // (Re)check the deployment on first contact, after an outage, after a reset, and every 10s.
-        if (reset || recovering || polls % 10 === 0) void checkCode();
+        if (reset) {
+          known = null;
+          await logs.reset();
+        }
+        // (Re)check the deployment on first contact, after an outage or reset, when it seemed gone, and now and then.
+        if (reset || recovering || missing > 0 || polls % 10 === 0) await checkCode();
+        if (missing > 0) next = Math.min(pollMs, 3_000);
         if (reset || recovering) {
           setLive([]);
-          void qc.invalidateQueries({ queryKey: ["ostrakon"] });
+          void refresh();
         }
         if (block !== prev || recovering) {
           setHealth((h) => ({ ...h, rpc: "up", block, resets: reset ? h.resets + 1 : h.resets }));
+          if (missing === 0) void readEvents();
         }
       } catch (err) {
         if (cancelled) return;
         if (rpcUp.current !== false) console.error("[ostrakon] chain unreachable", err);
         rpcUp.current = false;
+        next = Math.min(pollMs, 3_000);
         setHealth((h) => (h.rpc === "down" ? h : { ...h, rpc: "down" }));
       } finally {
+        busy = false;
         polls++;
-        if (!cancelled) timer = setTimeout(() => void tick(), 1_000);
+        clearTimeout(timer);
+        if (!cancelled && !document.hidden) timer = setTimeout(() => void tick(), next);
       }
     };
+
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     void tick();
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [runtime, deployment.address, qc]);
-
-  // Contract events: subscription over WebSocket when available, polling fallback otherwise.
-  useEffect(() => {
-    let unwatch: WatchContractEventReturnType | null = null;
-    let usePoll = !deployment.wsUrl;
-    let disposed = false;
-    const start = () => {
-      unwatch?.();
-      unwatch = client.watchContractEvent({
-        address: deployment.address,
-        abi: ostrakonAbi,
-        ...(usePoll ? { poll: true as const, pollingInterval: 1_000 } : {}),
-        onLogs: (logs) => {
-          const entries = decodeLogs(logs);
-          if (entries.length === 0) return;
-          setLive((prev) => [...entries.reverse(), ...prev].slice(0, 50));
-          void qc.invalidateQueries({ queryKey: ["ostrakon"] });
-        },
-        onError: (err) => {
-          console.error("[ostrakon] event watch error", err);
-          if (!usePoll && !disposed) {
-            usePoll = true; // fall back to log polling
-            start();
-          }
-        },
-      });
-    };
-    start();
-    return () => {
-      disposed = true;
-      unwatch?.();
-    };
-  }, [client, deployment.address, deployment.wsUrl, qc]);
+  }, [runtime, deployment, qc]);
 
   const value = useMemo(() => ({ runtime, health, live }), [runtime, health, live]);
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;

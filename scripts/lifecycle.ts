@@ -9,6 +9,7 @@ import type { Address } from "viem";
 
 const { account, deploy, publicClient, send, startAnvil } = await import("./lib/chain.ts");
 const reads = await import("../web/src/chain/reads.ts");
+const { createLogReader, memoryStore, toStored } = await import("../web/src/chain/logs.ts");
 const { decodeError } = await import("../web/src/chain/errors.ts");
 const { ostrakonAbi } = await import("../web/src/generated/ostrakonAbi.ts");
 
@@ -100,15 +101,29 @@ try {
   ok("leaders() agrees with the contract", reads.leaders(detail.tallies).join() === "1");
 
   console.log("▸ audit trail");
-  const log = await reads.getAuditLog(pc, C, BigInt(d.deployBlock));
+  // The app's own reader, over deliberately tiny ranges so it has to stitch many together.
+  const reader = createLogReader({
+    address: C,
+    sources: [
+      {
+        range: 3,
+        head: () => pc.getBlockNumber({ cacheTime: 0 }),
+        finalized: async () => (await pc.getBlock({ blockTag: "finalized" })).number,
+        logs: async (fromBlock, toBlock) => (await pc.getLogs({ address: C, fromBlock, toBlock })).map(toStored),
+      },
+    ],
+    store: memoryStore(),
+    firstBlock: () => reads.firstElectionBlock(pc, C),
+  });
+  const log = await reader.read();
   const count = (n: string) => log.filter((l) => l.eventName === n).length;
   ok("1 ElectionCreated", count("ElectionCreated") === 1);
   ok("4 VoterRegistered", count("VoterRegistered") === 4);
   ok("2 PhaseChanged", count("PhaseChanged") === 2);
   ok("3 Voted (rejected attempts left no trace)", count("Voted") === 3);
   ok("1 Finalized", count("Finalized") === 1);
-  const mine = await reads.findMyVotes(pc, C, BigInt(d.deployBlock), account(3).address);
-  ok("findMyVotes finds exactly voter #3's vote via the indexed topic", mine.length === 1 && mine[0]!.args.candidateIndex === 1n);
+  const mine = reads.recordsOf(log, "Voted", account(3).address);
+  ok("recordsOf finds exactly voter #3's vote", mine.length === 1 && mine[0]!.args.candidateIndex === 1n);
   ok("log is in block order", log.every((l, i) => i === 0 || l.blockNumber >= log[i - 1]!.blockNumber));
 
   // ---------------------------------------------------------------- secret ballot
@@ -154,11 +169,11 @@ try {
   ok("tallies [1, 0, 2]: only revealed votes count", s.tallies.join() === "1,0,2");
   ok("committed 4, counted 3", s.committed === 4 && s.totalVotes === 3);
   ok("winner Linus (index 2)", s.finalized && !s.tie && s.winner === 2);
-  const slog = await reads.getAuditLog(pc, C, BigInt(d.deployBlock), { electionId: 2n });
+  const slog = (await reader.read()).filter((l) => l.electionId === 2n);
   ok("4 VoteCommitted, 3 Voted events", slog.filter((l) => l.eventName === "VoteCommitted").length === 4 && slog.filter((l) => l.eventName === "Voted").length === 3);
   ok("3 PhaseChanged (Voting, Reveal, Ended)", slog.filter((l) => l.eventName === "PhaseChanged").length === 3);
-  const myCommits = await reads.findMyCommits(pc, C, BigInt(d.deployBlock), account(5).address);
-  ok("findMyCommits finds #5's sealed vote", myCommits.length === 1 && myCommits[0]!.electionId === 2n);
+  const myCommits = reads.recordsOf(slog, "VoteCommitted", account(5).address);
+  ok("recordsOf finds #5's sealed vote", myCommits.length === 1 && myCommits[0]!.electionId === 2n);
 
   // ---------------------------------------------------------------- Merkle allowlist
   console.log("▸ allowlist: 500-address list built with @openzeppelin/merkle-tree (the app's builder)");

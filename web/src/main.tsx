@@ -17,7 +17,7 @@ function fontsReady(): Promise<unknown> {
 }
 
 async function start() {
-  const [load] = await Promise.all([loadDeployment(), fontsReady()]);
+  const [load] = await Promise.all([loadDeployment(`${import.meta.env.BASE_URL}deployment.json`), fontsReady()]);
   if (load.status !== "ok") {
     root.render(
       <StrictMode>

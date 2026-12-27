@@ -8,29 +8,23 @@ import {
   type Hash,
   type PublicClient,
 } from "viem";
-import { mnemonicToAccount, type HDAccount } from "viem/accounts";
 import { ostrakonAbi } from "../../web/src/generated/ostrakonAbi.ts";
 import { ostrakonBytecode } from "../../web/src/generated/ostrakonBytecode.ts";
-import type { Deployment } from "../../web/src/chain/deployment.ts";
+import { LOCAL_CHAIN_ID, type Deployment } from "../../web/src/chain/deployment.ts";
+import { account } from "./accounts.ts";
 import { foundryBin } from "./foundry.ts";
 
-/** Anvil's default, publicly known test mnemonic. Never use these keys on a real network. */
-export const TEST_MNEMONIC = "test test test test test test test test test test test junk";
-export const CHAIN_ID = 31337;
+export { account };
+export const CHAIN_ID = LOCAL_CHAIN_ID;
 export const PORT = Number(process.env.OSTRAKON_RPC_PORT ?? 8545);
 export const RPC_URL = `http://127.0.0.1:${PORT}`;
-export const WS_URL = `ws://127.0.0.1:${PORT}`;
 
 export const localChain = defineChain({
   id: CHAIN_ID,
   name: "Anvil (local)",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: [RPC_URL], webSocket: [WS_URL] } },
+  rpcUrls: { default: { http: [RPC_URL] } },
 });
-
-export function account(i: number): HDAccount {
-  return mnemonicToAccount(TEST_MNEMONIC, { addressIndex: i });
-}
 
 export function publicClient(): PublicClient {
   return createPublicClient({ chain: localChain, transport: http(RPC_URL) }) as PublicClient;
@@ -81,8 +75,8 @@ export async function deploy(): Promise<Deployment> {
   return {
     chainId: CHAIN_ID,
     chainName: localChain.name,
-    rpcUrl: RPC_URL,
-    wsUrl: WS_URL,
+    rpcs: [{ url: RPC_URL, logRange: 10_000 }],
+    blockTime: 1,
     address: receipt.contractAddress,
     deployBlock: receipt.blockNumber.toString(),
     deployTx: hash,

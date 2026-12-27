@@ -278,45 +278,17 @@ export function decodeLogs(logs: Parameters<typeof parseEventLogs>[0]["logs"]): 
     });
 }
 
-/** All contract events from `fromBlock`, oldest first. */
-export async function getAuditLog(
-  client: PublicClient,
-  address: Address,
-  fromBlock: bigint,
-  filter?: { electionId?: bigint },
-): Promise<AuditEntry[]> {
-  const logs = await client.getLogs({ address, fromBlock, toBlock: "latest" });
-  const entries = decodeLogs(logs);
-  const filtered = filter?.electionId === undefined ? entries : entries.filter((e) => e.electionId === filter.electionId);
-  return filtered.sort((a, b) =>
-    a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1,
-  );
+/** Block in which the first election was created, or null while there are none. */
+export async function firstElectionBlock(client: PublicClient, address: Address): Promise<bigint | null> {
+  const count = await client.readContract({ address, abi: ostrakonAbi, functionName: "electionCount" });
+  if (count === 0n) return null;
+  const first = await client.readContract({ address, abi: ostrakonAbi, functionName: "getElection", args: [1n] });
+  return first.createdBlock;
 }
 
-/** The `Voted` record(s) for one voter, using the indexed `voter` topic. */
-export async function findMyVotes(
-  client: PublicClient,
-  address: Address,
-  fromBlock: bigint,
-  voter: Address,
-): Promise<AuditEntry[]> {
-  const votedEvent = ostrakonAbi.find((x) => x.type === "event" && x.name === "Voted");
-  if (!votedEvent || votedEvent.type !== "event") throw new Error("Voted event missing from ABI");
-  const logs = await client.getLogs({ address, event: votedEvent, args: { voter }, fromBlock, toBlock: "latest" });
-  return decodeLogs(logs);
-}
-
-/** The `VoteCommitted` (sealed vote) record(s) for one voter. */
-export async function findMyCommits(
-  client: PublicClient,
-  address: Address,
-  fromBlock: bigint,
-  voter: Address,
-): Promise<AuditEntry[]> {
-  const ev = ostrakonAbi.find((x) => x.type === "event" && x.name === "VoteCommitted");
-  if (!ev || ev.type !== "event") throw new Error("VoteCommitted event missing from ABI");
-  const logs = await client.getLogs({ address, event: ev, args: { voter }, fromBlock, toBlock: "latest" });
-  return decodeLogs(logs);
+/** One voter's records of one kind: `Voted` (counted) or `VoteCommitted` (sealed). */
+export function recordsOf(log: AuditEntry[], eventName: "Voted" | "VoteCommitted", voter: Address): AuditEntry[] {
+  return log.filter((l) => l.eventName === eventName && String(l.args.voter).toLowerCase() === voter.toLowerCase());
 }
 
 // ------------------------------------------------------------------ derived
@@ -327,6 +299,22 @@ export function revealClosableAt(
 ): bigint {
   if (e.phase !== "Reveal" || e.revealEnd !== 0n || e.totalVotes >= e.committed) return 0n;
   return e.revealStart + MIN_REVEAL_TIME;
+}
+
+/**
+ * How long until a schedule next moves one of these elections, in ms, or false if none will. Adds one
+ * block, because the contract goes by the time of the latest block; keeps asking each block until it moves.
+ */
+export function msToScheduledChange(
+  list: Pick<ElectionSummary, "phase" | "votingStart" | "votingEnd" | "revealEnd">[],
+  nowMs: number,
+  blockTime: number,
+): number | false {
+  const due = list
+    .map((e) => ({ Registration: e.votingStart, Voting: e.votingEnd, Reveal: e.revealEnd, Ended: 0n })[e.phase])
+    .filter((t) => t !== 0n)
+    .map((t) => Math.max(Number(t) * 1_000 - nowMs, 0) + blockTime * 1_000);
+  return due.length ? Math.min(...due, 2 ** 31 - 1) : false; // setTimeout can't wait longer
 }
 
 /** Share of total, 0..1. */
