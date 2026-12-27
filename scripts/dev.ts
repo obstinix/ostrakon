@@ -1,17 +1,19 @@
-// `npm run dev`: build contracts -> generate typed ABI -> start anvil -> deploy -> seed ->
-// write web/public/deployment.json -> start the Vite dev server. Ctrl+C stops everything.
+// `npm run dev`: build contracts -> generate typed ABI -> start anvil -> deploy -> write
+// web/public/deployment.json -> start the Vite dev server. The ledger starts empty.
+// `npm run dev:demo` also creates seven sample elections. Ctrl+C stops everything.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDeployment, type Deployment } from "../web/src/chain/deployment.ts";
-import { account, CHAIN_ID, deploy, PORT, publicClient, rpcAlive, setIntervalMining, startAnvil } from "./lib/chain.ts";
+import { account } from "./lib/accounts.ts";
 import { foundryBin } from "./lib/foundry.ts";
-import { DEMO_ALLOWLIST_FILE, ROLES, seed, writeDemoAllowlist } from "./lib/seed.ts";
+import { ROLES } from "./lib/roles.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const deploymentFile = join(root, "web/public/deployment.json");
 const blockTime = Number(process.env.OSTRAKON_BLOCK_TIME ?? 2);
+const demo = process.argv.includes("--demo");
 const children: ChildProcess[] = [];
 
 function step(msg: string) {
@@ -25,14 +27,6 @@ function shutdown(code = 0) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
-async function existingDeployment(): Promise<Deployment | null> {
-  if (!existsSync(deploymentFile)) return null;
-  const d = parseDeployment(JSON.parse(readFileSync(deploymentFile, "utf8")));
-  if (!d || d.chainId !== CHAIN_ID) return null;
-  const code = await publicClient().getCode({ address: d.address });
-  return code && code !== "0x" ? d : null;
-}
-
 async function main() {
   step("Compiling contracts (forge build)");
   const build = spawnSync(foundryBin("forge"), ["build"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
@@ -45,6 +39,20 @@ async function main() {
   });
   if (gen.status !== 0) shutdown(gen.status ?? 1);
 
+  // Loaded only now: these import the contract types that the step above generates, which a fresh
+  // clone doesn't have yet.
+  const { CHAIN_ID, deploy, PORT, publicClient, rpcAlive, setIntervalMining, startAnvil } = await import("./lib/chain.ts");
+  const { DEMO_ALLOWLIST_FILE, seed, writeDemoAllowlist } = await import("./lib/seed.ts");
+  const { listElections } = await import("../web/src/chain/reads.ts");
+
+  const existingDeployment = async (): Promise<Deployment | null> => {
+    if (!existsSync(deploymentFile)) return null;
+    const d = parseDeployment(JSON.parse(readFileSync(deploymentFile, "utf8")));
+    if (!d || d.chainId !== CHAIN_ID) return null;
+    const code = await publicClient().getCode({ address: d.address });
+    return code && code !== "0x" ? d : null;
+  };
+
   let deployment: Deployment | null = null;
   const running = await rpcAlive();
   if (running !== null) {
@@ -55,9 +63,14 @@ async function main() {
     step(`Reusing the chain already running on :${PORT}`);
     deployment = await existingDeployment();
     if (deployment) {
-      console.log(`  Found Ostrakon at ${deployment.address}; keeping its state.`);
-      // The demo allowlist file is deterministic; restore it if web/public was cleaned.
-      if (!existsSync(DEMO_ALLOWLIST_FILE)) writeDemoAllowlist();
+      const { length } = await listElections(publicClient(), deployment.address);
+      console.log(`  Found Ostrakon at ${deployment.address} with ${length} election(s); keeping them.`);
+      if (demo && length === 0) {
+        step("Creating the sample elections");
+        await seed(deployment.address);
+      } else if (demo && !existsSync(DEMO_ALLOWLIST_FILE)) {
+        writeDemoAllowlist(); // deterministic: restores the file if web/public was cleaned
+      }
     }
   } else {
     step(`Starting anvil on :${PORT} (chain ${CHAIN_ID})`);
@@ -68,8 +81,10 @@ async function main() {
     step("Deploying Ostrakon");
     deployment = await deploy();
     console.log(`  ${deployment.address} (block ${deployment.deployBlock})`);
-    step("Seeding demo elections");
-    await seed(deployment.address);
+    if (demo) {
+      step("Creating the sample elections");
+      await seed(deployment.address);
+    }
     mkdirSync(dirname(deploymentFile), { recursive: true });
     writeFileSync(deploymentFile, JSON.stringify(deployment, null, 2) + "\n");
     console.log("  wrote web/public/deployment.json");
@@ -77,11 +92,9 @@ async function main() {
 
   if (blockTime > 0) await setIntervalMining(blockTime);
 
-  console.log("\nDemo accounts (anvil's public test keys: never use them on a real network):");
-  for (const [i, role] of Object.entries(ROLES)) {
-    const a = account(Number(i));
-    console.log(`  #${i} ${a.address}  ${role}`);
-  }
+  console.log("\nTest accounts (anvil's public keys: never use them on a real network):");
+  for (const [i, role] of Object.entries(ROLES)) console.log(`  #${i} ${account(Number(i)).address}${demo ? `  ${role}` : ""}`);
+  if (!demo) console.log("  The ledger starts empty. For seven sample elections, stop this and run: npm run dev:demo");
   console.log(`  Import a key into your wallet with: npm run keys`);
   console.log(`  Wallet network: RPC http://127.0.0.1:${PORT}, chain id ${CHAIN_ID} (the app can add it for you)`);
 
