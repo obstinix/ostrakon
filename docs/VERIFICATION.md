@@ -6,10 +6,10 @@ How each claim about Ostrakon is checked, and what is not covered. CI runs the a
 |---|---|---|
 | Contract tests: unit, fuzz, invariant | `npm run test:contracts` | 114 pass, including one suite of 6 invariants |
 | Contract coverage | `npm run coverage` | 100% of lines, statements, branches and functions |
-| Frontend unit tests | `npm run test:web` | 26 pass |
+| Frontend unit tests | `npm run test:web` | 51 pass |
 | Scripted lifecycle through the app's own read code | `npm run lifecycle` | 50 assertions pass |
-| Browser tests | `npm run test:e2e:all` | 23 pass on desktop Chrome, Firefox and WebKit; 24 on Pixel 7 and iPhone 14 emulation |
-| Remote deploy script guards | `npm run test:deploy` | 17 checks pass |
+| Browser tests | `npm run test:e2e:all` | 38 pass on desktop Chrome, 37 on Firefox, 36 on WebKit, 39 on Pixel 7 and 37 on iPhone 14 emulation; the rest are skipped where they don't apply |
+| Remote deploy script guards | `npm run test:deploy` | 23 checks pass |
 | Lint, types, build | `npm run lint`, `typecheck`, `build` | Clean, no warnings allowed |
 | Dependencies | `npm audit` | No known vulnerabilities |
 
@@ -45,6 +45,6 @@ On mobile, the largest paint waits for the script and for the chain reads the le
 
 ## Not covered
 
-- **A real MetaMask extension.** To check by hand: run `npm run dev` and `npm run keys`, import key #4, connect, vote in election 1, seal a vote in election 6, switch networks and back, lock the wallet, and vote in election 7 with the list from the admin's link.
+- **A real MetaMask extension.** To check by hand: run `npm run dev:demo` and `npm run keys`, import key #4, connect, vote in election 1, seal a vote in election 6, switch networks and back, lock the wallet, and vote in election 7 with the list from the admin's link.
 - **Physical phones.** Pixel 7 and iPhone 14 are emulated.
-- **A public network.** The contract has only been deployed to local chains. The app asks for all logs since deployment in one request, which many public RPC providers limit, so a public deployment needs a provider without that limit or paged requests.
+- **The app on a public network.** The contract has not been deployed to one yet. The event reader has been run against real Sepolia nodes (2026-12-27): three different node routes returned the same 33,034 events for a busy contract over 20,000 blocks.

@@ -36,6 +36,8 @@ async function freshChain() {
   const deployment = await deploy();
   await seed(deployment.address); // also (re)writes web/public/allowlists/7.json
   writeFileSync(join(root, "dist-e2e/deployment.json"), JSON.stringify(deployment, null, 2));
+  // A second contract with nothing in it, for the empty-ledger tests.
+  writeFileSync(join(root, "dist-e2e/empty.json"), JSON.stringify(await deploy(), null, 2));
   const tree = join(root, "web/public/allowlists");
   if (existsSync(tree)) cpSync(tree, join(root, "dist-e2e/allowlists"), { recursive: true });
   return { anvil, deployment };
@@ -71,7 +73,7 @@ try {
     const run = spawnSync(node, [bin("@playwright/test/cli.js"), "test", `--project=${project}`, ...pwArgs], {
       cwd: root,
       stdio: "inherit",
-      env: { ...process.env, OSTRAKON_RPC: deployment.rpcUrl, OSTRAKON_CONTRACT: deployment.address },
+      env: { ...process.env, OSTRAKON_RPC: deployment.rpcs[0]!.url, OSTRAKON_CONTRACT: deployment.address },
     });
     results.push({ project, status: run.status ?? 1 });
     anvil.kill();

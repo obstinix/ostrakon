@@ -41,9 +41,10 @@ Open **http://localhost:5173**.
 2. Generates typed ABIs for the app.
 3. Starts a local Anvil chain.
 4. Deploys the contract.
-5. Seeds seven demo elections: one in each phase, a finalized winner, a finalized tie, a secret ballot open for sealed votes, and an allowlisted election (1,003 listed addresses) whose list file is served at `/allowlists/7.json`.
-6. Writes `web/public/deployment.json`.
-7. Starts the web app.
+5. Writes `web/public/deployment.json`.
+6. Starts the web app, with an empty ledger.
+
+`npm run dev:demo` does the same and also creates seven sample elections: one in each phase, a finalized winner, a finalized tie, a secret ballot open for sealed votes, and an allowlisted election (1,003 listed addresses) whose list file is served at `/allowlists/7.json`. The sample data exists only on that local chain and in the tests.
 
 Nothing is copied by hand. Ctrl+C stops everything.
 
@@ -51,9 +52,11 @@ On Windows without bash, download the Foundry release zip from GitHub and put `f
 
 ### Wallet setup (only needed to act; reading works without one)
 
-1. Run `npm run keys` to print the demo accounts, their roles, and their private keys. These are Anvil's **publicly known test keys**: never send real funds to them.
+1. Run `npm run keys` to print the test accounts and their private keys. These are Anvil's **publicly known test keys**: never send real funds to them.
 2. Import one of the keys into MetaMask (or any browser wallet).
 3. Press **Connect wallet**. The app asks your wallet to switch to, or add, the Anvil network (chain id `31337`, RPC `http://127.0.0.1:8545`).
+
+With `npm run dev:demo`, the accounts have these roles:
 
 | Account | Good for seeing |
 |---|---|
@@ -65,7 +68,7 @@ On Windows without bash, download the Foundry release zip from GitHub and put `f
 | #4, #5, #6 | On the allowlist of election 7: load the list and vote with a proof |
 | #7 | Not registered or listed anywhere (ineligible states) |
 
-If you restart the chain while the app is running, the app tells you the contract is gone. `npm run chain:deploy` redeploys and reseeds, and the open page picks it up by itself.
+If you restart the chain while the app is running, the app tells you the contract is gone. `npm run chain:deploy` deploys it again (add `-- --demo` for the sample elections), and the open page picks it up by itself.
 
 ## What you can do
 
@@ -78,7 +81,7 @@ If you restart the chain while the app is running, the app tells you the contrac
 | **Audit** | A live, filterable feed of every contract event, with block, transaction, and decoded arguments. **Verify my vote** lists what the chain recorded for your address: counted votes with their (public) candidate, and sealed votes as "choice hidden". |
 | **How it works** | What the chain guarantees and what it doesn't. |
 
-A persistent network bar shows the chain, live block, account, role, and contract address. With several wallets installed it lets you choose one by name (EIP-6963). The app detects and explains: no wallet, a locked wallet, the wrong network (with a one-click switch), an unreachable chain, and a contract missing at the saved address. Transactions are checked against the chain before your wallet is asked to sign, and their progress is announced: **Check → Sign → Pending → Confirmed** (with block and confirmations). A transaction your wallet cancels or replaces with a different one is reported as not having happened.
+The footer shows the contract, network and latest block; the account menu shows your role and balance. With several wallets installed you choose one by name (EIP-6963). The app detects and explains: no wallet, a locked wallet, the wrong network (with a one-click switch), an unreachable chain, and a contract missing at the saved address. Transactions are checked against the chain before your wallet is asked to sign, and their progress is announced: **Check → Sign → Pending → Confirmed** (with block and confirmations). An account that can't pay the network fee is told before signing. A rejected signature, a failure and a transaction that was sent but not yet confirmed are told apart. A transaction your wallet cancels or replaces with a different one is reported as not having happened.
 
 <table><tr>
 <td><img src="docs/screenshots/election.png" alt="Election page with candidate cards"></td>
@@ -98,7 +101,7 @@ flowchart LR
   subgraph Browser
     UI["React screens<br/>(web/src/routes)"]
     CL["Chain layer<br/>runtime.tsx · hooks.ts · tx.ts · errors.ts"]
-    RD["reads.ts<br/>(framework-agnostic)"]
+    RD["reads.ts · logs.ts<br/>(framework-agnostic)"]
     W["Wallet<br/>(EIP-1193 / EIP-6963)"]
   end
   subgraph Node["Anvil (local) or any EVM node"]
@@ -111,8 +114,7 @@ flowchart LR
   UI --> CL --> RD
   RD -- "eth_call (getElections, getTallies, …)" --> C
   RD -- "eth_getLogs" --> L
-  CL -- "watch events (WebSocket, polling fallback)" --> L
-  CL -- "1 s health poll: block number, code at address" --> Node
+  CL -- "once per block: block number, code at address, new events" --> Node
   CL -- "simulate (eth_call), then ask to sign" --> W
   W -- "signed tx" --> C
   C -- "emits" --> L
@@ -120,7 +122,8 @@ flowchart LR
 ```
 
 - **One chain layer.** All chain access goes through `web/src/chain/`. Reads are plain functions in `reads.ts`, used by the app *and* by the scripted verification, so tests assert through the same paths users see.
-- **Event-driven.** Contract events invalidate cached reads. There's no per-candidate polling.
+- **Event-driven.** Contract events invalidate cached reads. There's no per-candidate polling, and nothing is polled while the tab is hidden.
+- **Built for public nodes.** `logs.ts` reads the history in block ranges each node accepts, moves to the next node when one fails, keeps final blocks in the browser, and re-reads the newest ones. Networks are settings in `scripts/lib/networks.ts`.
 - **No raw errors in the DOM.** `decodeError` maps the contract's custom errors to curated sentences by name. Anything unknown gets a generic line, and the raw error goes to the console only.
 - The deployment address is loaded at runtime from `/deployment.json`, so a redeploy doesn't need a rebuild.
 
@@ -199,7 +202,7 @@ What it **doesn't** do:
 - **Admin key loss:** a lost admin key can stall an unscheduled election (nobody else can advance it). Setting a schedule means the election ends without its admin. Hand-over is two-step, so a mistyped address can't take or strand an election.
 - **Allowlist trust:** the root is the admin's word, like direct registration. Voters must get the list file from the admin; the app refuses a file whose root doesn't match the chain.
 - **Recovery signature:** sign the receipt-recovery message only on Ostrakon. Anyone holding that signature can work out your sealed choice before you reveal (not change it).
-- **No external audit.** This is a teaching and portfolio project. Don't use it for binding elections.
+- **No external audit.** Nobody independent has reviewed the contract. Don't use it for elections with real consequences.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -207,31 +210,33 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 
 | | |
 |---|---|
-| `npm run dev` | Chain, deploy, seed, and app in one command |
-| `npm run chain:deploy` | Redeploy and reseed onto an already-running chain |
-| `npm run keys` | Print demo accounts and their test keys |
+| `npm run dev` | Chain, contract and app in one command, starting empty |
+| `npm run dev:demo` | The same with seven sample elections |
+| `npm run chain:deploy` | Redeploy onto an already-running local chain (`-- --demo` adds the sample elections) |
+| `npm run keys` | Print test accounts and their test keys |
 | `npm test` | Contract tests plus frontend unit tests |
 | `npm run test:e2e` | Isolated chain on :8546, E2E build, Playwright in installed Chrome (`PW_CHANNEL=""` for bundled Chromium) |
 | `npm run test:e2e:all` | The same on Chrome, Firefox, WebKit, Pixel 7 and iPhone 14, each with a freshly seeded chain (`npx playwright install firefox webkit` first) |
 | `PERF=1 npm run test:e2e -- e2e/perf.spec.ts` | Scroll frame times at 4× CPU throttling |
 | `npm run lifecycle` | Scripted full lifecycle on an isolated chain on :8547 |
-| `npm run deploy:remote` | Deploy to another chain and write its `deployment.json` (dry run without `--yes`) |
+| `npm run deploy:remote` | Deploy to a public chain and write its record to `deployments/` (dry run without `--yes`) |
+| `npm run verify:remote` | Check that record: the code on chain is this build (`--publish` submits the source to Sourcify) |
 | `npm run test:deploy` | Check the deploy script's guards on a throwaway chain on :8548 |
 | `npm run lint` · `typecheck` · `build` · `coverage` · `gas` | |
 
-## Hosting the static build
-`npm run build` produces a static site in `dist/`. It copies whatever is in `web/public/`, including the **local** `deployment.json` and demo allowlist file from your last `npm run dev`. To host it against another chain, replace `dist/deployment.json` with that chain's values: `chainId`, `chainName`, `rpcUrl`, optional `wsUrl`, `address`, `deployBlock`, `deployTx`, `deployedAt` (the shape is checked by `parseDeployment` in `web/src/chain/deployment.ts`). Also publish any allowlist files at the links you set on chain. No rebuild is needed, because the app reads `deployment.json` at runtime.
+## Deploying to a public chain
+`npm run build` produces a static site in `dist/`. It reads `deployment.json` at runtime, which says where the contract is and which public nodes, explorer and faucets to use.
 
-`npm run deploy:remote` deploys the contract to another chain and writes that file for you. It is a dry run unless you pass `--yes`, and it never seeds demo data:
+Networks are listed in `scripts/lib/networks.ts`; Sepolia is there. A dry run checks everything and sends nothing:
 ```bash
-OSTRAKON_DEPLOY_RPC=<rpc url> OSTRAKON_DEPLOY_KEY=<0x private key> OSTRAKON_PUBLIC_RPC=<rpc url for browsers> OSTRAKON_CHAIN_NAME=<name> npm run deploy:remote -- --out dist/deployment.json
+npm run deploy:remote -- --chain sepolia
 ```
-- **Key handling:** the key is read from the environment and never printed, even in errors: an invalid key or a failing RPC is reported with the key and the deploy RPC URL redacted. The script refuses Anvil's public test keys on any chain but the local one.
-- **RPC privacy:** only `OSTRAKON_PUBLIC_RPC` (plus optional `OSTRAKON_PUBLIC_WS`) goes into the file, so an RPC URL carrying an API key stays private.
-- **Before sending:** it prints the chain, deployer, balance, and estimated cost, and stops if the balance can't cover it.
-- **After sending:** it checks that code exists at the new address.
+Add `--yes` to deploy. It never creates sample data.
+- **Key handling:** the script asks for the private key on the terminal and doesn't show it. The key is only used in memory: never saved, never printed, even in errors. The script refuses Anvil's public test keys on any chain but the local one.
+- **Before sending:** it prints the chain, deployer, balance and estimated cost, and stops if the balance can't cover it, or if a record for that chain already exists.
+- **After sending:** it checks that code exists at the new address and writes `deployments/<chainId>.json`. That file holds only public information.
 
-`npm run test:deploy` checks all of this against a throwaway local chain.
+For a chain that isn't listed, set `OSTRAKON_DEPLOY_RPC` and `OSTRAKON_PUBLIC_RPC`. Only the public one is written to the record, so a deploy URL that carries an API key stays private. `npm run test:deploy` checks all of this against a throwaway local chain.
 
 ## Repository map
 ```

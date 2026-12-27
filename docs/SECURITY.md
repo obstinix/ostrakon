@@ -145,13 +145,14 @@ INFO:Slither:. analyzed (3 contracts with 102 detectors), 4 result(s) found
 - Deployment info is validated at runtime: the expected chain id, and that code exists at the address. The app explains a stale or missing deployment instead of failing silently.
 - **Deploying elsewhere** (`npm run deploy:remote`) is a dry run unless `--yes`:
   - It refuses Anvil's public test keys on any non-local chain.
-  - It writes only a separately given public RPC URL into `deployment.json`.
+  - It asks for the private key on the terminal without showing it, uses it in memory only, and never saves it.
+  - It writes only public settings into the record: those in `scripts/lib/networks.ts`, or a separately given public RPC URL. A unit test rejects URLs there that look like they carry a key.
   - It never prints the key or the deploy RPC URL, including in error messages.
-  - `npm run test:deploy` checks each guard (17 checks).
+  - `npm run test:deploy` checks each guard (23 checks), and `npm run verify:remote` compares the code on chain with this build.
 - Transactions a wallet replaces are judged by viem's replacement reason: only a "repriced" (sped-up, same call) replacement counts as the user's action; "cancelled" or "replaced" with a different call is reported as not having happened, never as success. Waiting for a receipt times out after 3 minutes with curated copy telling the user to check the audit trail before retrying (so they don't double-submit).
 - With several wallets installed, EIP-6963 announcements are offered by name, instead of trusting whichever extension won `window.ethereum`.
 
 ## Not done, and why
 - **Secrecy after reveal / ZK ballots:** out of scope. Commit–reveal is the implemented stretch goal; see its weaknesses above.
 - **Selective-abort deterrent** (a deposit forfeited by unrevealed voters): not implemented, because the contract deliberately holds no ether.
-- **External audit:** none. This is a teaching and portfolio project, and it is **not suitable for binding elections**.
+- **External audit:** none. Nobody independent has reviewed the contract, and it is **not suitable for binding elections**.

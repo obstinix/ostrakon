@@ -478,7 +478,7 @@ test("unreachable chain is explained, not blank", async ({ page }) => {
   });
   await page.route("**/deployment.json", async (route) => {
     const real = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...real, rpcUrl: "http://127.0.0.1:1", wsUrl: undefined } });
+    await route.fulfill({ json: { ...real, rpcs: [{ url: "http://127.0.0.1:1", logRange: 1000 }] } });
   });
   await page.goto("/");
   await expect(page.getByTestId("notice-rpc-down")).toContainText("Can't reach the chain", { timeout: 8_000 });
@@ -486,11 +486,11 @@ test("unreachable chain is explained, not blank", async ({ page }) => {
   await assertNoRawErrors(page);
 });
 
-test("missing deployment.json explains how to get one", async ({ page }) => {
+test("missing deployment.json is explained, with a way to retry", async ({ page }) => {
   await page.route("**/deployment.json", (route) => route.fulfill({ status: 404, body: "" }));
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "No contract to read yet" })).toBeVisible();
-  await expect(page.locator(".cmd")).toHaveText("npm run dev");
+  await expect(page.getByRole("heading", { name: "No contract to read" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("allowlist: a listed voter loads the list from the admin's link and votes in one transaction", async ({ page }) => {

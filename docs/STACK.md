@@ -14,7 +14,7 @@ The contract has no tokens, no ether, and no external calls. Per-election admin 
 Rejected: a hand-rolled tree: it would need its own proof format and its own audit.
 
 **Local chain: Anvil.**
-It starts quickly, uses a deterministic mnemonic (so the contract always lands at the same address on a fresh chain), and supports `evm_setIntervalMining`. The dev script seeds with instant mining, then switches to a 2 s block time so confirmations visibly count up, like a real network. Its WebSocket endpoint enables push event subscriptions. Rejected: the Hardhat node because it would add a second toolchain.
+It starts quickly, uses a deterministic mnemonic (so the contract always lands at the same address on a fresh chain), and supports `evm_setIntervalMining`. The dev script seeds with instant mining, then switches to a 2 s block time so confirmations visibly count up, like a real network. Rejected: the Hardhat node because it would add a second toolchain.
 
 **Frontend: Vite 8 + React 19 + TypeScript 6.**
 The app is a static SPA that reads a chain. It needs no server rendering, API routes, or SEO, so Next.js would add a server runtime and build complexity for nothing. Vite builds a static `dist/` that can be hosted anywhere, IPFS included. I pinned TypeScript 6.0 because `typescript-eslint` doesn't support TS 7 yet.
@@ -29,13 +29,14 @@ The app is a static SPA that reads a chain. It needs no server rendering, API ro
 **Data fetching: TanStack Query.**
 It's already a wagmi peer dependency. Query keys sit under one `["ostrakon", address, chainId]` prefix, and every contract event invalidates that prefix. The UI derives everything from these queries instead of copying chain data into local state.
 
-**Live data: `watchContractEvent` over WebSocket, falling back to polling, plus one block-number poll.**
-- Events arrive pushed. If the socket fails, the watcher restarts in polling mode.
-- A once-per-second `eth_blockNumber` drives the network bar, confirmation counts, and chain-reset detection (the block number going backwards means anvil restarted).
-- There is no per-candidate or per-election polling. Tallies come from one `getTallies` call, and the ledger from one `getElections` plus one `getVoterStatuses` call.
+**Live data: one poll per block, no WebSocket.**
+- The page asks for the block number once per block time (12 s on Sepolia, 1 s locally), and for new events when it changes. It stops while the tab is hidden.
+- Reads go through several public nodes in order (viem `fallback`). They run a few blocks apart, so a lower block number on a public chain is ignored. On the local chain it means Anvil restarted, and everything is read again.
+- A schedule opens and closes voting without a transaction, so the page also re-reads an election at its scheduled times.
+- Rejected: `watchContractEvent`. Its filters live on one node, so they break when a request moves to another node, and free WebSocket endpoints are scarcer than HTTP ones.
 
 **Indexing: direct `getLogs`, no indexer.**
-The audit screen reads all contract logs from the deploy block and decodes them with the ABI. That's instant on a local chain. Rejected: The Graph, Ponder, and similar indexers: they add a service to run, and at this scale they don't improve the audit screen. A public deployment with a long history would want one (see README, future scope).
+Public nodes accept between 50 and 10,000 blocks per `eth_getLogs` request, and some have deleted old history. `web/src/chain/logs.ts` reads in ranges sized per node, starts at the first election instead of the deployment, moves on when a node refuses, and fails rather than show a history with a hole. Final blocks are kept in IndexedDB, so a browser downloads them once. **Cost:** the first visit reads the whole history; a year of Sepolia took about 45 s when measured in December 2026. Rejected: The Graph, Ponder, and similar indexers: they add a service to run and to trust.
 
 **Sign-In with Ethereum: not used.**
 There's no server session to authenticate. Every authorization decision is made by the contract from `msg.sender`, so SIWE would add a ceremony with no security benefit.
