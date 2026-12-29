@@ -148,6 +148,7 @@ INFO:Slither:. analyzed (3 contracts with 102 detectors), 4 result(s) found
   - With `--wallet` it never sees a private key: a browser wallet signs, through a page served only on this computer at an unguessable address.
   - Otherwise it asks for the private key on the terminal without showing it, uses it in memory only, and never saves it.
   - It writes only public settings into the record: those in `scripts/lib/networks.ts`, or a separately given public RPC URL. A unit test rejects URLs there that look like they carry a key.
+  - `deployments/11155111.json` is the live record. The workflow refuses to publish if the code on chain differs from the build.
   - It never prints the key or the deploy RPC URL, including in error messages.
   - `npm run test:deploy` checks each guard (28 checks), and `npm run verify:remote` compares the code on chain with this build.
 - Transactions a wallet replaces are judged by viem's replacement reason: only a "repriced" (sped-up, same call) replacement counts as the user's action; "cancelled" or "replaced" with a different call is reported as not having happened, never as success. Waiting for a receipt times out after 3 minutes with curated copy telling the user to check the audit trail before retrying (so they don't double-submit).

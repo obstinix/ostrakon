@@ -2,19 +2,36 @@
 
 **Elections on a public ledger, with every rule enforced by the contract and every step left as a verifiable record.**
 
+**Live site: https://obstinix.github.io/ostrakon/**
+
+It runs on Sepolia, a public Ethereum test network, so it uses free test coins, not real money. The contract is at [`0x3E1C45fd1263Fa9Ba0d771a3361a309c17CC1111`](https://sepolia.etherscan.io/address/0x3E1C45fd1263Fa9Ba0d771a3361a309c17CC1111), and its source is [verified on Sourcify](https://sourcify.dev/server/repo-ui/11155111/0x3E1C45fd1263Fa9Ba0d771a3361a309c17CC1111). It has had no external audit.
+
 Anyone can open an election and administer it. The admin registers voter addresses, then moves the election forward through **Registration → Voting → Ended**. Those phases never go backwards, and if the admin publishes a schedule, it binds them too. Without one, the admin decides when each phase ends. Each registered address votes once, and anyone can finalize the result. The web app reads everything straight from the chain, with or without a wallet, and rebuilds the full audit trail from contract events.
 
 Each election is either an **open ballot**, where a vote counts and is public the moment it's cast, or a **secret ballot** (commit–reveal). In a secret ballot, voters seal a hash of their choice during Voting and reveal it in an extra **Reveal** phase, so nobody can see choices or running totals while voting is open. Reveal stays open for at least an hour, unless every sealed vote is revealed sooner, so an admin can't discard votes by closing it early.
-
-[Demo video: a sealed vote, from casting to counting (39 seconds)](https://github.com/obstinix/ostrakon/releases/download/v0.2.0/ostrakon-demo.mp4)
 
 Eligibility comes from direct registration, a **Merkle-root allowlist** for large electorates (listed voters register themselves with a proof as they vote), or both. Admins hand an election over in **two steps** (nominate, then the nominee accepts).
 
 > **Choices don't stay secret forever.** In an open ballot, anyone can see which address voted for whom as soon as the vote is cast. In a secret ballot, the same becomes true when the voter reveals. Read [Security and privacy](#security-and-privacy) before using this for anything that matters.
 
 ![Elections ledger](docs/screenshots/ledger.png)
+*Screenshots here show the sample elections from `npm run dev:demo` on a local chain. The live site shows only what people have created on the public contract.*
 
-## Quick start
+## Use the live site
+
+Reading needs nothing: open the site and look at any election or the audit trail. To create an election or vote:
+
+1. **Get a wallet.** Install [MetaMask](https://metamask.io/download/) or another browser wallet. On a phone, open the site in the browser inside your wallet app.
+2. **Get free test ETH** for the network fee, from [Google Cloud](https://cloud.google.com/application/web3/faucet/ethereum/sepolia) (needs a Google account) or the [PoW faucet](https://sepolia-faucet.pk910.de/). Choose Ethereum Sepolia and paste your wallet address. Wallets often hide test networks, so your balance there may still look like zero; the site's account menu shows it.
+3. **Connect.** Press **Connect wallet**. The site offers to switch your wallet to Sepolia.
+4. **Create an election.** Press **New election**, name it and list the candidates. You are its admin.
+5. **Register voters.** On the election's page, press **Manage election** and paste their wallet addresses. Include your own if you want to vote.
+6. **Open voting.** Registration closes for good. Voters open the election's link, pick a candidate and confirm.
+7. **Close voting and finalize.** The result is recorded on chain, and the **Audit** page shows every step.
+
+Votes and voter addresses are public and can't be deleted.
+
+## Run it locally
 
 You need **Node.js ≥ 20.19** and **[Foundry](https://getfoundry.sh)** (`forge` and `anvil`).
 
@@ -104,11 +121,11 @@ flowchart LR
     RD["reads.ts · logs.ts<br/>(framework-agnostic)"]
     W["Wallet<br/>(EIP-1193 / EIP-6963)"]
   end
-  subgraph Node["Anvil (local) or any EVM node"]
+  subgraph Node["Public Sepolia nodes, or Anvil locally"]
     C["Ostrakon.sol"]
     L[("Event logs")]
   end
-  DJ["/deployment.json<br/>address · chain · deploy block"]
+  DJ["deployment.json<br/>address · chain · deploy block"]
 
   DJ --> CL
   UI --> CL --> RD
@@ -125,7 +142,7 @@ flowchart LR
 - **Event-driven.** Contract events invalidate cached reads. There's no per-candidate polling, and nothing is polled while the tab is hidden.
 - **Built for public nodes.** `logs.ts` reads the history in block ranges each node accepts, moves to the next node when one fails, keeps final blocks in the browser, and re-reads the newest ones. Networks are settings in `scripts/lib/networks.ts`.
 - **No raw errors in the DOM.** `decodeError` maps the contract's custom errors to curated sentences by name. Anything unknown gets a generic line, and the raw error goes to the console only.
-- The deployment address is loaded at runtime from `/deployment.json`, so a redeploy doesn't need a rebuild.
+- The deployment address is loaded at runtime from `deployment.json`, so a redeploy doesn't need a rebuild.
 
 Stack choices and rejected alternatives: [docs/STACK.md](docs/STACK.md). Visual system: [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -166,15 +183,15 @@ The contract has custom errors throughout, NatSpec on every external function, n
 |---|---|---|
 | Contract tests (unit + fuzz + invariant) | `npm run test:contracts` | 114 passed (incl. 6 invariants) |
 | Coverage | `npm run coverage` | 100% lines, statements, branches, functions |
-| Frontend unit tests | `npm run test:web` | 26 passed |
+| Frontend unit tests | `npm run test:web` | 51 passed |
 | Scripted lifecycle (open, secret, allowlist, hand-over) | `npm run lifecycle` | 50 assertions passed |
 | Browser E2E (Playwright) | `npm run test:e2e:all` | Chrome, Firefox, WebKit, Pixel 7, iPhone 14: all pass (Firefox here needs `PLAYWRIGHT_BROWSERS_PATH`, see VERIFICATION.md) |
 | Lighthouse 12.6 (production build) | see VERIFICATION.md | desktop 100 · 100 · 100 · 100, mobile 87 · 100 · 100 · 100, CLS 0 |
-| Remote deploy script guards | `npm run test:deploy` | 17 checks passed (local chain posing as chain 4242) |
+| Remote deploy script guards | `npm run test:deploy` | 28 checks passed (local chain posing as chain 4242) |
 | Lint, typecheck, build | `npm run lint` · `npm run typecheck` · `npm run build` | clean |
 | Gas | `npm run gas` / `npm run gas:report` | `.gas-snapshot` |
 
-Details and gaps are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the Slither triage is in [docs/SECURITY.md](docs/SECURITY.md). CI runs these checks on every push, except Lighthouse and Slither.
+Details and gaps are in [docs/VERIFICATION.md](docs/VERIFICATION.md); the Slither triage is in [docs/SECURITY.md](docs/SECURITY.md). CI runs these checks on every push, except the gas report, Lighthouse and Slither.
 
 ## Security and privacy
 
@@ -202,6 +219,9 @@ What it **doesn't** do:
 - **Admin key loss:** a lost admin key can stall an unscheduled election (nobody else can advance it). Setting a schedule means the election ends without its admin. Hand-over is two-step, so a mistyped address can't take or strand an election.
 - **Allowlist trust:** the root is the admin's word, like direct registration. Voters must get the list file from the admin; the app refuses a file whose root doesn't match the chain.
 - **Recovery signature:** sign the receipt-recovery message only on Ostrakon. Anyone holding that signature can work out your sealed choice before you reveal (not change it).
+- **It lives on a test network.** Test networks are shut down eventually, and the elections on them go too. Sepolia is supported as of December 2026; [a shutdown in 2027 has been proposed](https://ethereum-magicians.org/t/sepolia-testnet-replacement-sunsetting/28647).
+- **It depends on public nodes.** The site reads through free public nodes run by others. If all of them fail it says so, and a node could in principle return wrong data. The explorer link on each transaction is an independent check.
+- **The first visit reads the whole history.** For a year of blocks that takes under a minute, with a progress figure; after that only new blocks are read.
 - **No external audit.** Nobody independent has reviewed the contract. Don't use it for elections with real consequences.
 
 Details: [docs/SECURITY.md](docs/SECURITY.md).
@@ -221,6 +241,7 @@ Details: [docs/SECURITY.md](docs/SECURITY.md).
 | `npm run lifecycle` | Scripted full lifecycle on an isolated chain on :8547 |
 | `npm run deploy:remote` | Deploy to a public chain and write its record to `deployments/` (dry run without `--yes`) |
 | `npm run verify:remote` | Check that record: the code on chain is this build (`--publish` submits the source to Sourcify) |
+| `npm run build:site` | Build the public site for GitHub Pages |
 | `npm run test:deploy` | Check the deploy script's guards on a throwaway chain on :8548 |
 | `npm run lint` · `typecheck` · `build` · `coverage` · `gas` | |
 
@@ -238,17 +259,23 @@ Add `--yes` to deploy with that key, or skip keys altogether with `--wallet` ins
 
 For a chain that isn't listed, set `OSTRAKON_DEPLOY_RPC` and `OSTRAKON_PUBLIC_RPC`. Only the public one is written to the record, so a deploy URL that carries an API key stays private. `npm run test:deploy` checks all of this against a throwaway local chain.
 
+### Publishing the site
+Every push to `main` runs all checks. If they pass, the workflow compares the code on chain with this build, runs `npm run build:site` and publishes `dist/` to GitHub Pages. The site is built for `/ostrakon/` with the record in `deployments/11155111.json`. Pages can't route addresses itself, so the build writes a file for each screen and for the first 200 elections. Later elections and the Manage page open through `404.html`, which works but has a 404 status.
+
+To move to another network: add it to `scripts/lib/networks.ts`, deploy, and point `scripts/build-site.ts` and `scripts/verify-remote.ts` at the new record. Elections don't move with it.
+
 ## Repository map
 ```
 contracts/src/Ostrakon.sol        the contract
 contracts/test/                   unit, fuzz, invariant tests
-scripts/                          dev, deploy, seed, lifecycle, e2e orchestration
+deployments/                      the public contract's record (no secrets)
+scripts/                          dev, deploy, site build, seed, lifecycle, e2e orchestration
 web/src/chain/                    chain layer (reads, runtime, tx, errors, wallet)
 web/src/routes/                   screens
 web/src/styles/tokens.css         every design token
 e2e/                              Playwright tests
 docs/                             STACK, DESIGN, SECURITY, VERIFICATION
-.github/workflows/ci.yml          every check above, on each push
+.github/workflows/ci.yml          every check above on each push, then the live site
 ```
 
 ## Author
