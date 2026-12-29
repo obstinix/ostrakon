@@ -107,7 +107,7 @@ Movement has two ideas: things lift like a shard picked up off the table, and ma
 - There is no scroll-jacking and no smooth-scroll library. Native and keyboard scrolling are untouched.
 - `prefers-reduced-motion: reduce` sets every duration token to 0ms, removes hover movement and repeating animation, and disables the scroll, tilt, count, and reveal effects. Values render final immediately. An E2E test checks this.
 - Background tabs pause `requestAnimationFrame`, so count-ups show the final value when the document isn't visible, never a stalled 0.
-- Measured: scrolling the whole election page at 4× CPU throttle, the longest frame was 4.3ms and none exceeded 16.7ms.
+- Measured on 2026-12-29 in Chrome at 4× CPU throttle, scrolling an election page right after it loads: 95% of frames took under 8.5 ms. In most runs 1 to 4 of 240 frames were longer (up to about 110 ms), equally with `motion.css` removed.
 
 ## Accessibility
 - A skip link and landmarks (`header`, `nav`, `main`, `footer`, labeled regions). Every field has a `<label>`.
