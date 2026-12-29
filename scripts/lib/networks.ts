@@ -13,10 +13,10 @@ export const NETWORKS: Record<number, NetworkSettings> = {
     chainName: "Sepolia",
     blockTime: 12,
     rpcs: [
+      // Drops old logs. It says so instead of returning none, so the next node is asked for those.
+      { url: "https://ethereum-sepolia-rpc.publicnode.com", logRange: 9_000 },
       // Keeps the full history; refuses ranges over 10,000 blocks.
       { url: "https://rpc.sepolia.ethpandaops.io", logRange: 9_000 },
-      // Same range, but drops old logs. It says so instead of returning none, so the next node is asked.
-      { url: "https://ethereum-sepolia-rpc.publicnode.com", logRange: 9_000 },
       // Keeps the full history; refuses ranges over 1,400 blocks.
       { url: "https://gateway.tenderly.co/public/sepolia", logRange: 1_000 },
       // At most 100 blocks of logs, so only used for everything else.

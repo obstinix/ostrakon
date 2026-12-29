@@ -34,18 +34,19 @@ export function createRuntime(deployment: Deployment, connectors: CreateConnecto
     testnet: true,
   });
   const pollMs = Math.min(Math.max(deployment.blockTime * 1_000, 1_000), 15_000);
-  const through = (opts: { retryCount: number; timeout: number }) =>
+  // A node that is down or throttling is left for the next one at once; `rounds` repeats the whole list.
+  const through = ({ rounds, timeout }: { rounds: number; timeout: number }) =>
     fallback(
-      rpcs.map((r) => http(r.url, opts)),
-      { retryCount: 0 },
+      rpcs.map((r) => http(r.url, { retryCount: 0, timeout })),
+      { retryCount: rounds - 1 },
     );
-  const transport = through({ retryCount: 1, timeout: 10_000 });
+  const transport = through({ rounds: 2, timeout: 10_000 });
   const client = createPublicClient({
     chain,
     transport,
     pollingInterval: Math.min(Math.max(pollMs / 3, 500), 4_000),
   }) as PublicClient;
-  const health = createPublicClient({ chain, transport: through({ retryCount: 0, timeout: 4_000 }) }) as PublicClient;
+  const health = createPublicClient({ chain, transport: through({ rounds: 1, timeout: 4_000 }) }) as PublicClient;
   const wagmi = createConfig({
     chains: [chain],
     connectors,

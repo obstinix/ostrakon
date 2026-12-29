@@ -4,11 +4,11 @@
   "blockTime": 12,
   "rpcs": [
     {
-      "url": "https://rpc.sepolia.ethpandaops.io",
+      "url": "https://ethereum-sepolia-rpc.publicnode.com",
       "logRange": 9000
     },
     {
-      "url": "https://ethereum-sepolia-rpc.publicnode.com",
+      "url": "https://rpc.sepolia.ethpandaops.io",
       "logRange": 9000
     },
     {

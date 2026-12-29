@@ -134,6 +134,18 @@ test("one dead node doesn't matter while another answers", async ({ page }) => {
   await expect(page.locator(".notice")).toHaveCount(0);
 });
 
+test("a throttling node is left for the next one at once", async ({ page }) => {
+  await wallet(page, { mock: false });
+  const real = await (await page.request.get("/deployment.json")).json();
+  await page.route("https://busy.test/**", (route) =>
+    route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" }),
+  );
+  await deployment(page, "deployment.json", { rpcs: [{ url: "https://busy.test/", logRange: 5000 }, ...real.rpcs] });
+  await page.goto("/");
+  await expect(page.locator(".ledger-item").first()).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator(".notice")).toHaveCount(0);
+});
+
 test("a hidden tab stops asking the nodes, and catches up when shown", async ({ page }) => {
   await wallet(page, { mock: false });
   await page.goto("/");
