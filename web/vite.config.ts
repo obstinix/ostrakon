@@ -10,16 +10,20 @@ const e2e = process.env.VITE_E2E === "1";
  * paint), which put them on the critical path on slow mobile connections.
  */
 function preloadFonts(patterns: RegExp[]): Plugin {
+  let base = "/";
   return {
     name: "ostrakon-preload-fonts",
     apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
         const files = Object.keys(ctx.bundle ?? {}).filter((f) => patterns.some((p) => p.test(f)));
         return files.map((f) => ({
           tag: "link",
-          attrs: { rel: "preload", as: "font", type: "font/woff2", href: `/${f}`, crossorigin: "" },
+          attrs: { rel: "preload", as: "font", type: "font/woff2", href: `${base}${f}`, crossorigin: "" },
           injectTo: "head" as const,
         }));
       },

@@ -5,6 +5,7 @@ import { WalletProvider } from "./chain/wallet";
 import { Footer } from "./components/Footer";
 import { Header, useMenu } from "./components/Header";
 import { HealthNotice } from "./components/HealthNotice";
+import { basename } from "./lib/site";
 import { LedgerPage } from "./routes/Ledger";
 
 // The ledger is the landing page; every other screen loads on first visit.
@@ -65,7 +66,7 @@ export function App({ runtime }: { runtime: Runtime }) {
   return (
     <RuntimeProvider runtime={runtime}>
       <WalletProvider>
-        <BrowserRouter>
+        <BrowserRouter basename={basename}>
           <ScrollToTop />
           <Shell />
         </BrowserRouter>

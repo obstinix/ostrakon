@@ -3,6 +3,7 @@
 // proof. Everything is computed locally; the list is cached per election in this browser.
 import { useEffect, useState } from "react";
 import { zeroHash, type Address, type Hex } from "viem";
+import { isLocal } from "../chain/deployment";
 import type { ElectionDetail } from "../chain/reads";
 import { useRuntime } from "../chain/runtime";
 
@@ -94,9 +95,12 @@ export function useAllowlistMembership(e: ElectionDetail, account: Address | und
   return { membership, problem, offer, fetchFrom };
 }
 
-/** Only http(s) links are fetched; other schemes (ipfs://, etc.) are shown for the voter to open. */
-export function fetchableUri(uri: string): boolean {
-  return /^https?:\/\//i.test(uri) || uri.startsWith("/");
+/**
+ * Only http(s) links are fetched; other schemes (ipfs://, etc.) are shown for the voter to open. A path on
+ * this site works on a local chain only, for the sample elections: the public site hosts nobody's list.
+ */
+export function fetchableUri(uri: string, local: boolean): boolean {
+  return /^https?:\/\//i.test(uri) || (local && uri.startsWith("/"));
 }
 
 export function AllowlistLoader({
@@ -110,6 +114,7 @@ export function AllowlistLoader({
   offer: (text: string) => Promise<boolean>;
   fetchFrom: (uri: string) => Promise<void>;
 }) {
+  const local = isLocal(useRuntime().runtime.deployment);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -118,7 +123,7 @@ export function AllowlistLoader({
         This election uses an allowlist: the admin published a fingerprint (Merkle root) of every eligible address.
         Load the full list to check whether this account is on it. It's checked in your browser.
       </p>
-      {uri && fetchableUri(uri) && (
+      {uri && fetchableUri(uri, local) && (
         <button
           type="button"
           className="btn btn-quiet"
@@ -132,7 +137,7 @@ export function AllowlistLoader({
           Load the list from the admin's link
         </button>
       )}
-      {uri && !fetchableUri(uri) && (
+      {uri && !fetchableUri(uri, local) && (
         <p className="small">
           The admin published it at <code className="break">{uri}</code>. Download it, then load the file here.
         </p>
