@@ -33,6 +33,38 @@ test("empty ledger: what to do, and one example that is never counted, listed or
   await expect(page.locator(".filters select").first().locator("option")).toHaveCount(1);
 });
 
+test("hover: buttons and shards lift, and a shard keeps its name on top", async ({ page, isMobile }) => {
+  test.skip(isMobile, "hover needs a mouse");
+  await wallet(page, { account: 7 });
+  await deployment(page, "empty.json");
+  await page.goto("/");
+  const button = page.getByRole("link", { name: "Create an election" });
+  const lift = (l: typeof button) => l.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).f);
+  await button.hover();
+  await expect.poll(() => lift(button)).toBe(-2);
+  const shard = page.locator(".sherds li").nth(1);
+  await shard.hover();
+  await expect.poll(() => lift(shard.locator("svg"))).toBeLessThan(-3);
+  const top = await shard.locator("span").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  });
+  expect(top).toBe(true);
+});
+
+test("reduced motion: nothing keeps moving and hover doesn't shift anything", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await wallet(page, { account: 7 });
+  await deployment(page, "empty.json");
+  await page.goto("/");
+  const button = page.getByRole("link", { name: "Create an election" });
+  await button.hover();
+  await expect(button).toHaveCSS("transform", "none");
+  await expect(page.locator(".sherds span").first()).toBeVisible();
+  const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
+  expect(running).toBe(0);
+});
+
 test("the example only fills the form; what is sent is what the user made of it", async ({ page }) => {
   await wallet(page, { account: 7 });
   await deployment(page, "empty.json");

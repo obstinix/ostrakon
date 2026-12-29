@@ -86,7 +86,7 @@ The scale runs from `--step--1` (13px) to `--step-4` (a fluid `clamp(2.25rem …
 - no stock illustrations
 
 ## Motion
-Everything animates **only `transform` and `opacity`**. The final value is always in the DOM.
+Movement has two ideas: things lift like a shard picked up off the table, and marks are scratched in. It animates `transform` and `opacity`; the exceptions are small colour and shadow changes on hover, a `clip-path` that writes the example's names, and the scratches on the logo. The final value is always in the DOM. Styles are in `web/src/styles/motion.css`.
 
 | Effect | Purpose | Mechanism |
 |---|---|---|
@@ -95,11 +95,17 @@ Everything animates **only `transform` and `opacity`**. The final value is alway
 | **Count-ups** (figures, tallies) | Numbers count up once when they enter the viewport. Screen readers always get the real value through an `sr-only` twin; the animated digits are `aria-hidden`. An invisible copy of the final value sits in the same grid cell, so going from 0 to 12 never widens the element or re-wraps its row (no layout shift). | IntersectionObserver + rAF |
 | **Bars fill** | Vote share bars fill when seen. | `scaleX` with a CSS transition |
 | **Staggered ledger rows** | Rows fade and lift in, 45ms apart. | `opacity` + `translateY` |
+| **Buttons lift, then press** | A button rises onto the hard offset shadow and goes down when pressed. | `transform` + `box-shadow`, 120 ms |
+| **Hover marks** | A notch starts under a menu link, the logo's scratches are redrawn, a ledger row's name shifts, an example shard is picked up. Real pointers only: `(hover: hover) and (pointer: fine)`. | `transform` |
+| **Page heading and candidate cards** | Rise in once, at most 120 ms apart. | CSS animation |
+| **Empty ledger** | Three shards are laid down, then a name is scratched into each. The one set piece. | CSS animation, once, about a second |
+| **Waiting for a wallet or block** | The current step keeps being drawn, so a 12-second wait doesn't look stuck. | `scaleX`, repeating |
+| **Something happened** | A confirmed line rises, a winner's tag is stamped on, a new audit event slides in, a new block number fades in. | CSS animation, once |
 | **Card tilt** | Signals that the card is interactive. Mouse only; touch and pen get none. | Pointer → rAF → `rotateX/Y` |
 
 **Guardrails:**
 - There is no scroll-jacking and no smooth-scroll library. Native and keyboard scrolling are untouched.
-- `prefers-reduced-motion: reduce` sets every duration token to 0ms and disables the scroll, tilt, count, and reveal effects. Values render final immediately. An E2E test checks this.
+- `prefers-reduced-motion: reduce` sets every duration token to 0ms, removes hover movement and repeating animation, and disables the scroll, tilt, count, and reveal effects. Values render final immediately. An E2E test checks this.
 - Background tabs pause `requestAnimationFrame`, so count-ups show the final value when the document isn't visible, never a stalled 0.
 - Measured: scrolling the whole election page at 4× CPU throttle, the longest frame was 4.3ms and none exceeded 16.7ms.
 
