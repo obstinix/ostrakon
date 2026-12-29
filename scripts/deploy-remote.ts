@@ -73,6 +73,9 @@ if (!viaWallet) {
   }
 }
 
+/** 0.02 gwei: about 0.0006 ETH for the whole deployment. */
+const MIN_FEE_CAP = 20_000_000n;
+
 /** Opens the default browser; the address is printed too, for when the wallet is in another one. */
 function openBrowser(url: string) {
   if (!process.stdout.isTTY) return;
@@ -162,7 +165,10 @@ async function main() {
       explorerUrl: settings.explorerUrl,
       data: ostrakonBytecode,
       gas: (gas * 11n) / 10n,
-      cost: Number(formatEther(cost)).toLocaleString("en-US", { maximumSignificantDigits: 2 }),
+      // Room for the base fee to climb while the approval waits; what isn't needed isn't charged.
+      maxFeePerGas: price * 10n > MIN_FEE_CAP ? price * 10n : MIN_FEE_CAP,
+      maxPriorityFeePerGas: fees?.maxPriorityFeePerGas || 1_000_000n,
+      faucets: settings.faucets,
     });
     console.log(`\nOpen this page in the browser that has your wallet, and approve there:\n  ${page.url}\n(Ctrl+C cancels.)`);
     openBrowser(page.url);

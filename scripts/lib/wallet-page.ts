@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { isHash, toHex, type Hash, type Hex } from "viem";
+import { formatEther, isHash, toHex, type Hash, type Hex } from "viem";
 
 interface Request {
   chainId: number;
@@ -12,8 +12,10 @@ interface Request {
   explorerUrl?: string;
   data: Hex;
   gas: bigint;
-  /** Highest expected fee, for people. */
-  cost: string;
+  /** Suggested to the wallet, whose own defaults can be a thousand times the going rate on a test network. */
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+  faucets?: { name: string; url: string }[];
 }
 
 export interface WalletPage {
@@ -69,8 +71,15 @@ function page(req: Request): string {
       ...(req.explorerUrl ? { blockExplorerUrls: [req.explorerUrl] } : {}),
     },
     data: req.data,
-    gas: toHex(req.gas),
+    fee: {
+      gas: toHex(req.gas),
+      maxFeePerGas: toHex(req.maxFeePerGas),
+      maxPriorityFeePerGas: toHex(req.maxPriorityFeePerGas),
+    },
+    needed: toHex(req.gas * req.maxFeePerGas),
+    faucets: req.faucets ?? [],
   };
+  const most = Number(formatEther(req.gas * req.maxFeePerGas)).toLocaleString("en-US", { maximumSignificantDigits: 2 });
   const json = JSON.stringify(config).replace(/</g, "\\u003c");
   const name = req.chainName.replace(/[<&]/g, "");
   return `<!doctype html>
@@ -86,26 +95,40 @@ function page(req: Request): string {
   button:hover { background: #7c3112; }
   button:disabled { background: #6b6253; cursor: default; }
   button:focus-visible { outline: 3px solid #7c3112; outline-offset: 3px; }
-  #status { font-weight: 600; }
+  #status { font-weight: 600; overflow-wrap: anywhere; }
+  a { color: #7c3112; }
 </style>
 <main>
   <h1>Deploy the Ostrakon contract</h1>
-  <p>Your wallet will ask you to approve one transaction on ${name}, a test network. The fee is about ${req.cost} test ETH. Your private key stays in the wallet.</p>
+  <p>Your wallet will ask you to approve one transaction on ${name}, a test network. The fee is at most ${most} test ETH. Your private key stays in the wallet.</p>
   <div id="wallets"></div>
   <p id="status" role="status">Looking for a wallet…</p>
+  <p id="help"></p>
 </main>
 <script>
   const config = ${json};
   const status = document.getElementById("status");
   const list = document.getElementById("wallets");
+  const help = document.getElementById("help");
   const found = new Map();
+  function explainEmpty(from) {
+    status.textContent = "Nothing was sent. The account " + from + " doesn't have enough test ETH on " + config.chain.chainName + ".";
+    help.textContent = "Copy that address, get free coins from ";
+    config.faucets.forEach((f, i) => {
+      const a = Object.assign(document.createElement("a"), { href: f.url, textContent: f.name, target: "_blank", rel: "noopener noreferrer" });
+      help.append(i ? " or " : "", a);
+    });
+    help.append(", wait for them to arrive, then press the button again.");
+  }
   const buttons = (on) => list.querySelectorAll("button").forEach((b) => (b.disabled = !on));
   async function deploy(provider, name) {
     buttons(false);
+    help.textContent = "";
     let sent = false;
+    let from;
     try {
       status.textContent = "Approve the connection in " + name + ".";
-      const [from] = await provider.request({ method: "eth_requestAccounts" });
+      [from] = await provider.request({ method: "eth_requestAccounts" });
       if ((await provider.request({ method: "eth_chainId" })) !== config.chain.chainId) {
         status.textContent = "Approve the change to " + config.chain.chainName + " in " + name + ".";
         try {
@@ -117,8 +140,14 @@ function page(req: Request): string {
         if ((await provider.request({ method: "eth_chainId" })) !== config.chain.chainId)
           throw new Error("The wallet is still on another network.");
       }
+      const balance = await provider.request({ method: "eth_getBalance", params: [from, "latest"] });
+      if (BigInt(balance) < BigInt(config.needed)) {
+        explainEmpty(from);
+        buttons(true);
+        return;
+      }
       status.textContent = "Approve the deployment in " + name + ".";
-      const hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, data: config.data, gas: config.gas }] });
+      const hash = await provider.request({ method: "eth_sendTransaction", params: [{ from, data: config.data, ...config.fee }] });
       sent = true;
       status.textContent = "Sent: " + hash + ". You can close this page; the terminal shows the rest.";
       const r = await fetch(location.href, { method: "POST", body: hash });
@@ -128,7 +157,8 @@ function page(req: Request): string {
         status.textContent += " The terminal didn't receive this transaction hash, so keep a copy of it. Don't deploy again.";
         return;
       }
-      status.textContent = e.code === 4001 ? "You rejected it in the wallet. Nothing was sent." : "Nothing was sent. " + (e.message || "The wallet reported an error.");
+      if (from && /insufficient funds/i.test(e.message)) explainEmpty(from);
+      else status.textContent = e.code === 4001 ? "You rejected it in the wallet. Nothing was sent." : "Nothing was sent. " + (e.message || "The wallet reported an error.");
       buttons(true);
     }
   }
