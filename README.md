@@ -231,7 +231,7 @@ Networks are listed in `scripts/lib/networks.ts`; Sepolia is there. A dry run ch
 ```bash
 npm run deploy:remote -- --chain sepolia
 ```
-Add `--yes` to deploy. It never creates sample data.
+Add `--yes` to deploy with that key, or skip keys altogether with `--wallet` instead: a page opens on your computer and you approve the deployment in MetaMask or another browser wallet. It never creates sample data.
 - **Key handling:** the script asks for the private key on the terminal and doesn't show it. The key is only used in memory: never saved, never printed, even in errors. The script refuses Anvil's public test keys on any chain but the local one.
 - **Before sending:** it prints the chain, deployer, balance and estimated cost, and stops if the balance can't cover it, or if a record for that chain already exists.
 - **After sending:** it checks that code exists at the new address and writes `deployments/<chainId>.json`. That file holds only public information.

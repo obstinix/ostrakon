@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPublicClient, http, toHex } from "viem";
+import { createPublicClient, createWalletClient, http, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { parseDeployment } from "../web/src/chain/deployment.ts";
 import { foundryBin } from "./lib/foundry.ts";
@@ -186,6 +186,33 @@ check(v.status === 1 && v.stdout.includes("FAIL"), "verify:remote rejects anothe
 
 r = run(env, "--yes", "--out", out);
 check(r.code === 1 && r.out.includes("already exists"), "a second deployment over the same record: refused", r.out);
+
+// --wallet: play the browser's part. The page carries the transaction; a stranger can't report a hash.
+const walletOut = join(tmp, "wallet.json");
+const child = spawn(
+  process.execPath,
+  [join(root, "node_modules/tsx/dist/cli.mjs"), "scripts/deploy-remote.ts", "--wallet", "--out", walletOut],
+  { cwd: root, env: { ...process.env, ...env, OSTRAKON_DEPLOY_KEY: "" } },
+);
+let said = "";
+child.stdout.on("data", (c: Buffer) => (said += c.toString()));
+child.stderr.on("data", (c: Buffer) => (said += c.toString()));
+const exited = new Promise<number | null>((ok) => child.on("exit", ok));
+for (let i = 0; i < 200 && !/http:\/\/127\.0\.0\.1:\d+\/\w+/.test(said); i++) await new Promise((ok) => setTimeout(ok, 100));
+const pageUrl = /http:\/\/127\.0\.0\.1:\d+\/\w{32}/.exec(said)?.[0];
+check(!!pageUrl, "--wallet: serves a page without asking for a key", said);
+const html = await (await fetch(pageUrl!)).text();
+check(!html.includes("do-not-leak") && !said.includes("do-not-leak"), "--wallet: the deploy RPC's API key isn't in the page", said);
+const guess = await fetch(new URL("/", pageUrl), { method: "POST", body: `0x${"ab".repeat(32)}` });
+const junk = await fetch(pageUrl!, { method: "POST", body: "not a hash" });
+check(guess.status === 404 && junk.status === 400, "--wallet: refuses other paths and anything but a hash");
+const data = (JSON.parse(/const config = (.*);/.exec(html)![1]!) as { data: `0x${string}` }).data;
+const signer = createWalletClient({ account: privateKeyToAccount(fresh), transport: http(rpc) });
+const walletHash = await signer.sendTransaction({ data, chain: null });
+await fetch(pageUrl!, { method: "POST", body: walletHash });
+check((await exited) === 0 && existsSync(walletOut), "--wallet: waits for the transaction and writes the record", said);
+const w = parseDeployment(JSON.parse(readFileSync(walletOut, "utf8")));
+check(w?.deployTx === walletHash, "--wallet: the record names the wallet's transaction");
 
 console.log(`\n${passed} checks passed`);
 shutdown(0);

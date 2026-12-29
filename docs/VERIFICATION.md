@@ -9,7 +9,7 @@ How each claim about Ostrakon is checked, and what is not covered. CI runs the a
 | Frontend unit tests | `npm run test:web` | 51 pass |
 | Scripted lifecycle through the app's own read code | `npm run lifecycle` | 50 assertions pass |
 | Browser tests | `npm run test:e2e:all` | 38 pass on desktop Chrome, 37 on Firefox, 36 on WebKit, 39 on Pixel 7 and 37 on iPhone 14 emulation; the rest are skipped where they don't apply |
-| Remote deploy script guards | `npm run test:deploy` | 23 checks pass |
+| Remote deploy script guards | `npm run test:deploy` | 28 checks pass |
 | Lint, types, build | `npm run lint`, `typecheck`, `build` | Clean, no warnings allowed |
 | Dependencies | `npm audit` | No known vulnerabilities |
 
