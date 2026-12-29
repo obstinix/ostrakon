@@ -1,0 +1,37 @@
+{
+  "chainId": 11155111,
+  "chainName": "Sepolia",
+  "blockTime": 12,
+  "rpcs": [
+    {
+      "url": "https://rpc.sepolia.ethpandaops.io",
+      "logRange": 9000
+    },
+    {
+      "url": "https://ethereum-sepolia-rpc.publicnode.com",
+      "logRange": 9000
+    },
+    {
+      "url": "https://gateway.tenderly.co/public/sepolia",
+      "logRange": 1000
+    },
+    {
+      "url": "https://sepolia.drpc.org"
+    }
+  ],
+  "explorerUrl": "https://sepolia.etherscan.io",
+  "faucets": [
+    {
+      "name": "Google Cloud",
+      "url": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
+    },
+    {
+      "name": "the PoW faucet",
+      "url": "https://sepolia-faucet.pk910.de/"
+    }
+  ],
+  "address": "0x3e1c45fd1263fa9ba0d771a3361a309c17cc1111",
+  "deployBlock": "12438012",
+  "deployTx": "0xad5b6401c3dbd08ade945cfb6575bfe4f4abf2515998421f5d94d63a68bdb89b",
+  "deployedAt": "2026-12-29T17:46:51.553Z"
+}
