@@ -58,7 +58,13 @@ jobs:
         with:
           version: v1.8.5
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      # This download sometimes hangs. Give up after four minutes and try again, instead of losing the run.
+      - run: |
+          for try in 1 2 3; do
+            timeout --kill-after=10 240 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "Attempt $try didn't finish"
+          done
+          exit 1
       # PW_CHANNEL="" uses Playwright's Chromium instead of an installed Chrome.
       - run: npm run test:e2e -- --projects=${{ matrix.project }}
         env:
