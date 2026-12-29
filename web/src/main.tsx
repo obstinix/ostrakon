@@ -6,6 +6,7 @@ import { loadDeployment } from "./chain/deployment";
 import { createRuntime } from "./chain/runtime";
 import { Boot } from "./components/Boot";
 import "./styles/index.css";
+import "./styles/motion.css";
 
 const root = createRoot(document.getElementById("root")!);
 

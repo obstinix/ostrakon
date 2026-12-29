@@ -35,7 +35,9 @@ export function Footer({ inert }: { inert: boolean }) {
           <dd data-testid="block-number">
             {block ? (
               <Explore kind="block" value={block}>
-                <code>#{block}</code>
+                <code key={block} className="tick">
+                  #{block}
+                </code>
               </Explore>
             ) : (
               <span className="muted">{health.rpc === "down" ? "Unknown" : "Reading…"}</span>

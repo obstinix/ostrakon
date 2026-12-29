@@ -63,7 +63,8 @@ export function Header({ menu }: { menu: ReturnType<typeof useMenu> }) {
         <Link to="/" className="wordmark" aria-label="Ostrakon, home">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <path d="M6 9 L22 4 L27 15 L20 27 L8 24 L4 15 Z" />
-            <path className="mark-cut" d="M10 13 L20 11 M11 18 L22 16" />
+            <path className="mark-cut" pathLength="1" d="M10 13 L20 11" />
+            <path className="mark-cut" pathLength="1" d="M11 18 L22 16" />
           </svg>
           <span>Ostrakon</span>
         </Link>

@@ -121,13 +121,6 @@ main:focus {
   letter-spacing: 0.02em;
   text-decoration: none;
   cursor: pointer;
-  transition:
-    transform var(--t-fast) var(--ease-out),
-    background-color var(--t-fast),
-    color var(--t-fast);
-}
-.btn:active:not(:disabled) {
-  transform: translate(1px, 1px);
 }
 .btn-solid {
   background: var(--clay);
@@ -302,6 +295,7 @@ main:focus {
   stroke: var(--bone);
   stroke-width: 2;
   stroke-linecap: round;
+  stroke-dasharray: 1;
 }
 .topnav {
   display: flex;
@@ -1849,6 +1843,19 @@ select:focus-visible {
     scroll-behavior: auto !important;
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  /* Nothing left moving: show the step being waited for as a plain, full line. */
+  .tx-steps li.now::before {
+    animation: none !important;
+  }
+  .btn:hover:not(:disabled),
+  .row:hover .row-name,
+  .wordmark:hover svg,
+  .sherds li:hover > *,
+  .pop-row:hover .newtab {
+    transform: none !important;
   }
   .card {
     will-change: auto;
