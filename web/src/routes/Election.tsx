@@ -483,9 +483,9 @@ function Eligibility({
   } else if (status.voted) {
     title = "You voted";
     body = (
-      <>
+      <p>
         The chain records a vote from this account. <Link to="/audit#verify">Verify it in the audit trail</Link>.
-      </>
+      </p>
     );
   } else if (!status.registered && membership.status !== "none" && e.phase !== "Ended") {
     ({ title, body } = allowlistState(e, membership, allow, uri));
@@ -627,10 +627,10 @@ function SecretPanel({
   } else if (status.revealed) {
     title = "Your vote is counted";
     body = (
-      <>
+      <p>
         You revealed your sealed vote and the contract counted it. It is now public.{" "}
         <Link to="/audit#verify">See it in the audit trail</Link>.
-      </>
+      </p>
     );
   } else if (!status.voted) {
     if (e.phase === "Registration") {
@@ -646,14 +646,14 @@ function SecretPanel({
   } else if (e.phase === "Voting") {
     title = "Your vote is sealed";
     body = storedMatches ? (
-      <>
+      <p>
         The chain holds your sealed vote. This browser has the receipt you'll need to reveal it
         {stored?.recoverable ? ", and your wallet can rebuild it if it's lost" : " (your wallet can't rebuild this one)"}.{" "}
         <button type="button" className="btn-link" onClick={() => downloadReceipt(stored!)}>
           Download a copy
         </button>{" "}
         in case you switch browsers or clear site data.
-      </>
+      </p>
     ) : (
       <>
         The chain holds your sealed vote, but this browser has no receipt for it. If you sealed it with a wallet
@@ -912,7 +912,7 @@ function Lifecycle({ e }: { e: ElectionDetail }) {
       <div className="section-head">
         <h2 id="life-title">On-chain record</h2>
         <p className="muted small">
-          Every state change for this election, read from contract logs. Block numbers and transaction hashes are real.
+          Every state change for this election, read from the contract's events.
         </p>
       </div>
       <div className="life-grid">

@@ -1066,6 +1066,9 @@ main:focus {
   gap: var(--s-3);
   justify-items: start;
 }
+.panel-body > p {
+  margin: 0;
+}
 .panel-body .field,
 .reveal-paste {
   justify-self: stretch;
