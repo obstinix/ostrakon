@@ -287,6 +287,8 @@ test("audit: verify-my-vote shows only what the chain proves", async ({ page }) 
   await expect(verify.locator(".receipt").last()).toContainText("Sealed: choice hidden");
   await expect(verify.locator(".receipt").last()).toContainText("hidden on chain");
   await expect(verify).toContainText("shows the candidate publicly");
+  // The same number as on the card (#2 voted for the second candidate in #1), not the contract's 0-based index.
+  await expect(verify.locator(".receipt").first()).toContainText("02 Rahul Deshmukh");
   await expect(page.locator("table.table tbody tr").first()).toBeVisible();
   await expect(page.locator("table.table")).toContainText("Voted");
   await assertNoRawErrors(page);

@@ -381,7 +381,7 @@ function CandidateCard(p: {
             <dd className="mono">{p.hidden ? "-" : pct(s)}</dd>
           </div>
           <div>
-            <dt>Index</dt>
+            <dt>Index on chain</dt>
             <dd className="mono">{p.index}</dd>
           </div>
         </dl>

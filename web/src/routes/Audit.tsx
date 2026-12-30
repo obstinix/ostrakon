@@ -265,7 +265,8 @@ function CandidateName({ electionId, index }: { electionId: bigint; index: numbe
   const e = useElection(electionId);
   return (
     <>
-      <span className="mono">#{index}</span> {e.data?.candidates[index] ?? ""}
+      {/* Numbered from 1, as on the candidate's card. The contract counts from 0: see candidateIndex in the feed. */}
+      <span className="mono">{String(index + 1).padStart(2, "0")}</span> {e.data?.candidates[index] ?? ""}
     </>
   );
 }
