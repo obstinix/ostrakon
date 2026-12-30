@@ -45,11 +45,13 @@ test("hover: buttons and shards lift, and a shard keeps its name on top", async 
   const shard = page.locator(".sherds li").nth(1);
   await shard.hover();
   await expect.poll(() => lift(shard.locator("svg"))).toBeLessThan(-3);
-  const top = await shard.locator("span").evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
-  });
-  expect(top).toBe(true);
+  // Polled: for the first second the name is still being scratched in, so part of it isn't there to hit.
+  const onTop = () =>
+    shard.locator("span").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    });
+  await expect.poll(onTop).toBe(true);
 });
 
 test("reduced motion: nothing keeps moving and hover doesn't shift anything", async ({ page }) => {
